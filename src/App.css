@@ -4176,9 +4176,29 @@
   white-space: nowrap;
 }
 
+.tips-bank-event-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
 .tips-bank-event-amount {
   color: #174c73;
   font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tips-bank-event-score {
+  flex: none;
+  padding: 0.08rem 0.3rem;
+  border-radius: 0.3rem;
+  background: #eaf2f8;
+  color: #174c73;
+  font-size: 0.72rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 

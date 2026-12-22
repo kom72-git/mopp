@@ -4036,12 +4036,18 @@ function App() {
                     const date = Number.isNaN(parsedDate.getTime())
                       ? (extractCalendarDate(item.match.startsAt) || item.match.startsAt)
                       : new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric' }).format(parsedDate)
+                    const score = parseScore(item.match.score)
                     return (
                       <article className={`tips-bank-event${item.match.id === selectedMatch?.id ? ' is-current' : ''}`} role="listitem" key={item.match.id}>
                         <span className="tips-bank-event-meta" title={`${item.match.home} – ${item.match.away}`}>
                           {matchIndex + 1}. {roundLabel} · {date} · {getTeamAbbreviation(item.match.home)}–{getTeamAbbreviation(item.match.away)}
                         </span>
-                        <strong className="tips-bank-event-amount">Bank {item.amount.toLocaleString('cs-CZ')} Kč</strong>
+                        <div className="tips-bank-event-summary">
+                          <strong className="tips-bank-event-amount">Bank {item.amount.toLocaleString('cs-CZ')} Kč</strong>
+                          {score.home !== null && score.away !== null ? (
+                            <span className="tips-bank-event-score" aria-label={`Výsledek ${item.match.home} – ${item.match.away}: ${score.home}:${score.away}`} title="Výsledek zápasu">{score.home}:{score.away}</span>
+                          ) : null}
+                        </div>
                         {item.winnerCount > 0 ? (
                           <span className="tips-bank-event-payout">
                             <span className="tips-bank-winner-label">{item.winnerCount > 1 ? `${item.winnerCount}× výherce:` : 'výherce:'}</span>{' '}

@@ -141,7 +141,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
   const [fantasyData, setFantasyData] = useState(null)
   const isDbFantasy = selectedTournamentId?.startsWith('db:')
   const [periodId, setPeriodId] = useState('all')
-  const [selectedRoundIndex, setSelectedRoundIndex] = useState(null)
+  const [selectedRoundDate, setSelectedRoundDate] = useState(null)
   const [sort, setSort] = useState({ key: 'points', direction: 'desc' })
   const [statView, setStatView] = useState('standings')
   const [selectedPlayerNick, setSelectedPlayerNick] = useState('')
@@ -184,6 +184,8 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
   const activePeriods = activePeriodsRaw.filter((item) => item.id === 'all' || activeFantasyRounds.some(([date]) => periodContainsDate(item, date)))
   const period = activePeriods.find((item) => item.id === periodId) ?? activePeriods[0]
   const periodRounds = useMemo(() => periodId === 'all' ? activeFantasyRounds : activeFantasyRounds.filter(([date]) => periodContainsDate(period, date)), [activeFantasyRounds, period, periodId])
+  const roundIndex = selectedRoundDate === null ? -1 : periodRounds.findIndex(([date]) => date === selectedRoundDate)
+  const selectedRoundIndex = roundIndex < 0 ? null : roundIndex
   const visibleRounds = selectedRoundIndex === null ? periodRounds : periodRounds.slice(0, selectedRoundIndex + 1)
   const selectedRound = selectedRoundIndex === null ? null : periodRounds[selectedRoundIndex]
   const rankingRounds = selectedRound ? [selectedRound] : visibleRounds
@@ -411,7 +413,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
           {activePeriods.map((item) => (
             <button key={item.id} type="button" role="tab" aria-selected={item.id === periodId} className={`player-window-tab ${item.id === periodId ? 'is-active' : ''}`} onClick={() => {
               setPeriodId(item.id)
-              setSelectedRoundIndex(null)
+              setSelectedRoundDate(null)
               resetSelectionSort(item.id, false)
             }}>
               {item.label}
@@ -426,7 +428,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
             </div>
             <div className="fantasy-period-round-tabs" role="tablist" aria-label={`Fantasy kola za ${period.label}`}>
               <button type="button" role="tab" aria-selected={selectedRoundIndex === null} className={`round-tab ${selectedRoundIndex === null ? 'is-active' : 'is-past'}`} onClick={() => {
-                setSelectedRoundIndex(null)
+                setSelectedRoundDate(null)
                 resetSelectionSort(periodId, false)
               }}>
                 <span className="round-tab-label">Souhrn</span>
@@ -434,7 +436,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
               </button>
               {periodRounds.map(([date], index) => (
                 <button key={date} type="button" role="tab" aria-selected={selectedRoundIndex === index} className={`round-tab ${selectedRoundIndex === index ? 'is-active' : 'is-past'}`} onClick={() => {
-                  setSelectedRoundIndex(index)
+                  setSelectedRoundDate(date)
                   resetSelectionSort(periodId, true)
                 }}>
                   <span className="round-tab-label">{activeFantasyRounds.indexOf(periodRounds[index]) + 1}. kolo</span>

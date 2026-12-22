@@ -3,6 +3,7 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 const { ObjectId } = require("mongodb");
 const { getOptionalSession } = require("./_auth");
+const { sortFantasyRounds } = require("./_fantasy-rounds.cjs");
 
 function dbTournamentId(id) {
   return `db:${id.toString()}`;
@@ -725,8 +726,8 @@ function registerSharedRoutes({ app, getDb, requireJwt, requireRole }) {
       if (!ObjectId.isValid(rawTournamentId)) return res.status(400).json({ ok: false, message: "Turnaj není platný." });
       const tournamentId = new ObjectId(rawTournamentId);
       const db = getDb();
-      const [tournament, players, periods, rounds, seasonStats, payouts, users] = await Promise.all([
-        db.collection("tournaments").findOne({ _id: tournamentId, productType: "fantasy" }, { projection: { fantasyMonths: 1, tipsportPlayerCount: 1, heroLogo: 1, favicon: 1, fantasyPeriodRankLabel: 1, fantasyMoneyRules: 1, tieBreakRules: 1 } }),
+      const [tournament, players, periods, storedRounds, seasonStats, payouts, users] = await Promise.all([
+        db.collection("tournaments").findOne({ _id: tournamentId, productType: "fantasy" }, { projection: { startDate: 1, fantasyMonths: 1, tipsportPlayerCount: 1, heroLogo: 1, favicon: 1, fantasyPeriodRankLabel: 1, fantasyMoneyRules: 1, tieBreakRules: 1 } }),
         db.collection("fantasyPlayers").find({ tournamentId }).sort({ order: 1 }).toArray(),
         db.collection("fantasyPeriods").find({ tournamentId }).sort({ order: 1 }).toArray(),
         db.collection("fantasyRounds").find({ tournamentId }).sort({ roundNumber: 1 }).toArray(),
@@ -734,6 +735,7 @@ function registerSharedRoutes({ app, getDb, requireJwt, requireRole }) {
         db.collection("fantasyPayouts").find({ tournamentId }).toArray(),
         db.collection("users").find({}, { projection: { username: 1, displayName: 1, avatar: 1 } }).toArray(),
       ]);
+      const rounds = sortFantasyRounds(storedRounds, tournament?.startDate);
       if (players.length === 0 && rounds.length === 0) return res.json({ ok: true, players: [], periods: [{ id: "all", label: "Celkem" }], rounds: [], seasonStats: {}, prizeMoneyByPeriod: {}, longTermBankByPeriod: {}, tipsportStatsByPeriod: {}, fantasyMonths: tournament?.fantasyMonths || 0, tipsportPlayerCount: tournament?.tipsportPlayerCount || 0, heroLogo: tournament?.heroLogo || "", favicon: tournament?.favicon || "", fantasyPeriodRankLabel: tournament?.fantasyPeriodRankLabel || "Měsíční", fantasyMoneyRules: tournament?.fantasyMoneyRules || null, tieBreakRules: tournament?.tieBreakRules || [] });
       const playerKeys = players.map((player) => player.playerKey);
       const usersByIdentity = new Map();
@@ -859,8 +861,13 @@ function registerSharedRoutes({ app, getDb, requireJwt, requireRole }) {
       const rawTournamentId = String(req.params.id ?? "").trim();
       if (!ObjectId.isValid(rawTournamentId)) return res.status(400).json({ ok: false, message: "Turnaj není platný." });
       const tournamentId = new ObjectId(rawTournamentId);
-      const rounds = await getDb().collection("fantasyRounds").find({ tournamentId }).sort({ roundNumber: 1 }).toArray();
-      return res.json({ ok: true, rounds: rounds.map((round) => ({ _id: round._id.toString(), date: round.date, roundNumber: round.roundNumber, scores: round.scores || {}, tipsportNets: round.tipsportNets || {}, tipsportDailyRanks: round.tipsportDailyRanks || {}, awards: round.awards || {} })) });
+      const db = getDb();
+      const [tournament, storedRounds] = await Promise.all([
+        db.collection("tournaments").findOne({ _id: tournamentId, productType: "fantasy" }, { projection: { startDate: 1 } }),
+        db.collection("fantasyRounds").find({ tournamentId }).sort({ roundNumber: 1 }).toArray(),
+      ]);
+      const rounds = sortFantasyRounds(storedRounds, tournament?.startDate);
+      return res.json({ ok: true, rounds: rounds.map((round, index) => ({ _id: round._id.toString(), date: round.date, roundNumber: index + 1, scores: round.scores || {}, tipsportNets: round.tipsportNets || {}, tipsportDailyRanks: round.tipsportDailyRanks || {}, awards: round.awards || {} })) });
     } catch {
       return res.status(500).json({ ok: false, message: "Fantasy kola se nepodařilo načíst." });
     }

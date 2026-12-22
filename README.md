@@ -34,6 +34,8 @@ Frontend bezi na `http://localhost:4173`.
 
 Frontend proxy smeruje `/api` na `http://localhost:4000`.
 
+Fantasy kola se radi podle dne a mesice, nikoli podle poradi zapisu. Rok se urcuje od mesice zacatku turnaje; bez nastaveneho zacatku zacina sezona v cervenci. Datum kola se zadava jako `den.mesic` (napr. `17.12`).
+
 Preview build pouziva `http://localhost:4174` pouze kdyz spustis `npm run preview`.
 Pri beznem vyvoji (`npm run dev`) tenhle port bezne nebezi.
 

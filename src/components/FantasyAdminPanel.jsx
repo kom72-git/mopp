@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { getHockeyNameSuggestion, getSavedHockeyNames } from './fantasyHockeyNames'
+import { handleFantasyHockeyKeyDown, handleFantasyRoundKeyDown } from './fantasyRoundKeyboard'
 
 function parsePeriods(text) {
   return text.split('\n').map((line) => {
@@ -8,6 +10,23 @@ function parsePeriods(text) {
     const generatedPeriodId = `period-${String(label || '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
     return { id: isDateList ? generatedPeriodId : (months.join('-') || label), label, months }
   }).filter((period) => period.label && period.months.length > 0)
+}
+
+function getHockeyRoundMonth(date) {
+  const match = String(date ?? '').match(/^\s*\d{1,2}\s*\.\s*(\d{1,2})\s*\.?\s*$/)
+  const month = Number(match?.[1])
+  return month >= 1 && month <= 12 ? String(month) : 'other'
+}
+
+function groupHockeyRoundsByMonth(rounds) {
+  const names = ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec']
+  const groups = new Map()
+  for (const round of [...rounds].reverse()) {
+    const key = getHockeyRoundMonth(round.date)
+    if (!groups.has(key)) groups.set(key, { key, label: key === 'other' ? 'Ostatní' : names[Number(key) - 1], rounds: [] })
+    groups.get(key).rounds.push(round)
+  }
+  return [...groups.values()].filter((group) => group.key !== 'other').concat(groups.has('other') ? [groups.get('other')] : [])
 }
 
 function getAdminTournamentStatus(tournament) {
@@ -50,6 +69,12 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
   const [scores, setScores] = useState({})
   const [tipsportNets, setTipsportNets] = useState({})
   const [tipsportDailyRanks, setTipsportDailyRanks] = useState({})
+  const [selectedHockeyRoundId, setSelectedHockeyRoundId] = useState('')
+  const [selectedHockeyMonth, setSelectedHockeyMonth] = useState('')
+  const [hockeyPlayers, setHockeyPlayers] = useState({})
+  const [hockeySaveStatus, setHockeySaveStatus] = useState(null)
+  const hockeyNameHelpId = useId()
+  const [focusedHockeyName, setFocusedHockeyName] = useState(null)
   const [awards, setAwards] = useState({ best: [] })
   const [payoutPeriodId, setPayoutPeriodId] = useState('')
   const [payouts, setPayouts] = useState({})
@@ -60,6 +85,12 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
   const [importPreview, setImportPreview] = useState(null)
   const selectedTournament = tournaments.find((tournament) => tournament._id === selectedTournamentId)
   const players = rosterPlayers
+  const hockeyRoundMonths = useMemo(() => groupHockeyRoundsByMonth(rounds), [rounds])
+  const selectedHockeyRound = rounds.find((round) => round._id === selectedHockeyRoundId)
+  const hockeyMonth = hockeyRoundMonths.find((month) => month.key === selectedHockeyMonth)
+    || (selectedHockeyRound && hockeyRoundMonths.find((month) => month.key === getHockeyRoundMonth(selectedHockeyRound.date)))
+    || hockeyRoundMonths[0]
+  const { names: hockeyNames, positions: hockeyPositions } = useMemo(() => getSavedHockeyNames(rounds), [rounds])
   const periods = parsePeriods(periodsText)
   const payoutPeriods = [...periods, { id: 'all', label: 'Celkem' }]
 
@@ -119,12 +150,12 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
       })
       .catch(() => {})
     fetch(`/api/admin/fantasy/tournaments/${selectedTournamentId}/rounds`, { credentials: 'include' })
-      .then((response) => response.ok ? response.json() : null)
-      .then((payload) => {
-        if (!payload?.ok) return
+      .then(async (response) => {
+        const payload = await response.json()
+        if (!response.ok || !payload.ok) throw new Error(payload.message || 'Fantasy kola se nepodařilo načíst')
         setRounds(payload.rounds ?? [])
       })
-      .catch(() => {})
+      .catch((error) => setMessage(error.message))
   }, [payoutPeriodId, selectedTournamentId])
 
   const selectRound = (roundId) => {
@@ -146,8 +177,19 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
     setAwards({ best: round?.awards?.best || [] })
   }
 
+  const selectHockeyRound = (roundId) => {
+    setSelectedHockeyRoundId(roundId)
+    setHockeyPlayers(rounds.find((round) => round._id === roundId)?.hockeyPlayers || {})
+    setFocusedHockeyName(null)
+    setHockeySaveStatus(null)
+  }
+
   const startNewTournament = () => {
     setSelectedTournamentId('')
+    selectRound('new')
+    selectHockeyRound('')
+    setSelectedHockeyMonth('')
+    setRounds([])
     setForm(blankForm)
     setRosterPlayers([])
     setEntryFeePaidByPeriod({})
@@ -288,11 +330,37 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
       if (!response.ok) throw new Error(payload.message || 'Kolo se nepodařilo uložit')
       const roundsResponse = await fetch(`/api/admin/fantasy/tournaments/${selectedTournamentId}/rounds`, { credentials: 'include' })
       const roundsPayload = await roundsResponse.json().catch(() => ({}))
-      if (roundsResponse.ok) setRounds(roundsPayload.rounds ?? [])
+      if (!roundsResponse.ok || !roundsPayload.ok) throw new Error('Kolo bylo uloženo, ale seznam kol se nepodařilo obnovit.')
+      setRounds(roundsPayload.rounds ?? [])
       setMessage(payload.message)
       notifyUpdated()
     } catch (error) {
       setMessage(error.message)
+    } finally {
+      setIsBusy(false)
+    }
+  }
+
+  const saveHockeyPlayers = async () => {
+    if (!selectedTournamentId || !selectedHockeyRoundId) return
+    setIsBusy(true)
+    setMessage('')
+    setHockeySaveStatus({ state: 'saving', text: 'Ukládám…' })
+    try {
+      const response = await fetch(`/api/admin/fantasy/tournaments/${selectedTournamentId}/rounds/${selectedHockeyRoundId}/hockey-players`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ hockeyPlayers }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.message || 'Hokejisty se nepodařilo uložit')
+      setHockeyPlayers(payload.hockeyPlayers)
+      setRounds((current) => current.map((round) => round._id === selectedHockeyRoundId ? { ...round, hockeyPlayers: payload.hockeyPlayers } : round))
+      setHockeySaveStatus({ state: 'saved', text: payload.message || 'Hokejisté byli uloženi.' })
+      notifyUpdated()
+    } catch (error) {
+      setHockeySaveStatus({ state: 'error', text: error.message })
     } finally {
       setIsBusy(false)
     }
@@ -308,7 +376,9 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
       if (!response.ok) throw new Error(payload.message || 'Kolo se nepodařilo smazat')
       const roundsResponse = await fetch(`/api/admin/fantasy/tournaments/${selectedTournamentId}/rounds`, { credentials: 'include' })
       const roundsPayload = await roundsResponse.json().catch(() => ({}))
-      if (roundsResponse.ok) setRounds(roundsPayload.rounds ?? [])
+      if (!roundsResponse.ok || !roundsPayload.ok) throw new Error('Kolo bylo smazáno, ale seznam kol se nepodařilo obnovit.')
+      setRounds(roundsPayload.rounds ?? [])
+      if (selectedHockeyRoundId === selectedRoundId) selectHockeyRound('')
       selectRound('new')
       setMessage(payload.message)
       notifyUpdated()
@@ -397,6 +467,76 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
   const addGuestPlayer = () => setRosterPlayers((current) => [...current, { id: `guest-${Date.now()}-${current.length}`, userId: '', name: 'Nový hráč', nick: 'novy-hrac', avatar: '' }])
   const updateRosterPlayer = (playerId, changes) => setRosterPlayers((current) => current.map((player) => player.id === playerId ? { ...player, ...changes } : player))
   const removeRosterPlayer = (playerId) => setRosterPlayers((current) => current.filter((player) => player.id !== playerId))
+  const updateHockeyPlayer = (nick, field, value) => {
+    setHockeySaveStatus(null)
+    setHockeyPlayers((current) => ({ ...current, [nick]: { ...current[nick], [field]: value } }))
+  }
+  const updateAdditionalHockeyPlayers = (nick, kind, update) => {
+    setHockeySaveStatus(null)
+    setHockeyPlayers((current) => {
+      const entry = current[nick] || {}
+      const field = `${kind}AdditionalPlayers`
+      return { ...current, [nick]: { ...entry, [field]: update(entry[field] || []) } }
+    })
+  }
+  const hockeyFields = (player, kind) => {
+    const best = kind === 'best'
+    const label = best ? 'Nejlepší hokejista' : 'Nejhorší hokejista'
+    const entry = hockeyPlayers[player.nick] || {}
+    const additional = entry[`${kind}AdditionalPlayers`] || []
+    const renderHockeyPlayer = (hockeyPlayer, index) => {
+    const nameValue = hockeyPlayer.name ?? ''
+    const focusKey = `${kind}:${player.nick}:${index}`
+    const suffix = index ? `:${index}` : ''
+    const updateFields = (changes) => {
+      if (index === 0) {
+        setHockeySaveStatus(null)
+        setHockeyPlayers((current) => ({
+          ...current,
+          [player.nick]: { ...current[player.nick], ...Object.fromEntries(Object.entries(changes).map(([field, value]) => [`${kind}${field[0].toUpperCase()}${field.slice(1)}`, value])) },
+        }))
+      } else {
+        updateAdditionalHockeyPlayers(player.nick, kind, (items) => items.map((item, itemIndex) => itemIndex === index - 1 ? { ...item, ...changes } : item))
+      }
+    }
+    const updateField = (field, value) => updateFields({ [field]: value })
+    const suggestedName = focusedHockeyName?.key === focusKey ? getHockeyNameSuggestion(nameValue, hockeyNames) : null
+    const suggestionText = !suggestedName ? '' : suggestedName.toLocaleLowerCase('cs-CZ').startsWith(nameValue.toLocaleLowerCase('cs-CZ'))
+      ? suggestedName.slice(nameValue.length)
+      : ` → ${suggestedName}`
+    return <div className="admin-fantasy-hockey-person" key={index}>
+      <div className="admin-fantasy-hockey-main">
+        <label className="admin-field">
+          <span className="admin-field-label">Jméno</span>
+          <span className="admin-fantasy-hockey-name-input">
+            <input data-round-column={`${kind}Name${suffix}`} aria-label={`${label} ${index + 1} – jméno – ${player.name}`} aria-autocomplete="inline" aria-describedby={hockeyNameHelpId} aria-description={suggestedName ? `Návrh: ${suggestedName}` : undefined} autoComplete="off" maxLength={100} value={nameValue} onFocus={(event) => setFocusedHockeyName({ key: focusKey, scrollLeft: event.currentTarget.scrollLeft })} onBlur={() => setFocusedHockeyName(null)} onScroll={(event) => setFocusedHockeyName({ key: focusKey, scrollLeft: event.currentTarget.scrollLeft })} onChange={(event) => updateField('name', event.target.value)} onKeyDown={(event) => {
+              if (!suggestedName || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['Enter', 'Tab'].includes(event.key)) return
+              if (event.key === 'Enter') event.preventDefault()
+              const position = hockeyPositions.get(suggestedName.toLocaleLowerCase('cs-CZ'))
+              updateFields({ name: suggestedName, ...(position ? { position } : {}) })
+            }} />
+            {suggestedName ? <span className="admin-fantasy-hockey-name-suggestion" aria-hidden="true"><span style={{ transform: `translateX(-${focusedHockeyName.scrollLeft}px)` }}><span className="admin-fantasy-hockey-name-prefix">{nameValue}</span>{suggestionText}</span></span> : null}
+          </span>
+        </label>
+        {index === 0 ? <label className="admin-field admin-fantasy-hockey-points"><span className="admin-field-label">Body</span><input data-round-column={`${kind}Points`} aria-label={`${label} – body – ${player.name}`} type="number" step="any" value={entry[`${kind}Points`] ?? ''} onChange={(event) => updateHockeyPlayer(player.nick, `${kind}Points`, event.target.value)} /></label> : null}
+      </div>
+      <div className="admin-fantasy-hockey-meta">
+        <div className="admin-fantasy-hockey-position-controls">
+          <div className="admin-fantasy-hockey-positions" role="group" aria-label={`${label} ${index + 1} – post – ${player.name}`}>
+            <span>Post</span>
+            {[['Ú', 'Útočník'], ['O', 'Obránce'], ['B', 'Brankář']].map(([value, position]) => <label key={value} title={position}><input data-round-column={`${kind}Position${value}${suffix}`} type="checkbox" aria-label={`${position} – ${label} ${index + 1} – ${player.name}`} checked={hockeyPlayer.position === value} onChange={(event) => updateField('position', event.target.checked ? value : null)} />{value}</label>)}
+          </div>
+          <label className="admin-fantasy-hockey-captain" title="Kapitán"><input data-round-column={`${kind}Captain${suffix}`} type="checkbox" aria-label={`${label} ${index + 1} je kapitán – ${player.name}`} checked={hockeyPlayer.captain ?? false} onChange={(event) => updateField('captain', event.target.checked)} />(C)</label>
+        </div>
+        <button type="button" className="admin-fantasy-hockey-add" aria-label={`${index === 0 ? 'Přidat dalšího' : 'Odebrat'} ${best ? 'nejlepšího' : 'nejhoršího'} hokejistu – ${player.name}`} title={index === 0 ? 'Přidat hokejistu se stejnými body' : 'Odebrat hokejistu'} onClick={() => updateAdditionalHockeyPlayers(player.nick, kind, (items) => index === 0 ? [...items, { name: '', position: null, captain: false }] : items.filter((_, itemIndex) => itemIndex !== index - 1))}>{index === 0 ? '+' : '−'}</button>
+      </div>
+    </div>
+    }
+    return <div className="admin-fantasy-hockey-fields">
+      {renderHockeyPlayer({ name: entry[`${kind}Name`], position: entry[`${kind}Position`], captain: entry[`${kind}Captain`] }, 0)}
+      {additional.map((hockeyPlayer, index) => renderHockeyPlayer(hockeyPlayer, index + 1))}
+    </div>
+  }
 
   return (
     <section className="admin-panel" aria-label="Fantasy admin prostředí">
@@ -408,7 +548,7 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
       <div className="admin-editing-banner">
         <label className="admin-editing-select">
           <span>Vybraný turnaj</span>
-          <select value={selectedTournamentId} onChange={(event) => setSelectedTournamentId(event.target.value)}>
+          <select value={selectedTournamentId} onChange={(event) => { selectRound('new'); selectHockeyRound(''); setSelectedHockeyMonth(''); setRounds([]); setSelectedTournamentId(event.target.value) }}>
             {tournaments.length === 0 ? <option value="">Žádný turnaj</option> : null}
             {tournaments.map((tournament) => <option key={tournament._id} value={tournament._id}>{tournament.shortLabel || tournament.name}</option>)}
           </select>
@@ -601,18 +741,66 @@ export default function FantasyAdminPanel({ onImported, onClose, initialTourname
             <input ref={roundDateRef} value={roundDate} onChange={(event) => { setRoundDate(event.target.value); if (event.target.value.trim()) setRoundDateMissing(false) }} placeholder="např. 9.9" aria-invalid={roundDateMissing} aria-describedby={roundDateMissing ? 'fantasy-round-date-error' : undefined} />
             {roundDateMissing ? <small id="fantasy-round-date-error" className="admin-field-error" role="alert">Vyplň datum kola.</small> : null}
           </label>
-          {players.map((player) => <div className="admin-fantasy-payout-row" key={player.nick}>
+          <p className="admin-field-help">Šipky přecházejí mezi poli. Zaškrtnutí přepne mezerník nebo Enter.</p>
+          <div className="admin-fantasy-round-players" onKeyDown={handleFantasyRoundKeyDown}>
+          {players.length > 0 ? <div className="admin-fantasy-payout-row admin-fantasy-round-row admin-fantasy-round-header" aria-hidden="true">
+            <span className="admin-field-label">Hráč</span>
+            <div className="admin-fantasy-captain-heading admin-fantasy-marked-field">
+              <span className="admin-field-label">Body</span>
+              <span className="admin-fantasy-award-mark">Borec<br />při shodě</span>
+            </div>
+            <span className="admin-field-label">Nety</span>
+            <span className="admin-field-label">Pořadí Tipsport</span>
+          </div> : null}
+          {players.map((player) => <div className="admin-fantasy-payout-row admin-fantasy-round-row" data-round-player key={player.nick}>
             <span className="admin-fantasy-player-name"><strong>{player.name}</strong><small>{player.nick}</small></span>
-            <label className="admin-member-checkbox"><input type="checkbox" checked={awards.best?.includes(player.nick)} onChange={(event) => setAwards((current) => ({ ...current, best: event.target.checked ? [...(current.best || []), player.nick] : (current.best || []).filter((nick) => nick !== player.nick) }))} /><span>Borec při shodě</span></label>
-            <label className="admin-field"><span className="admin-field-label">Body</span><input value={scores[player.nick] ?? ''} onChange={(event) => setScores((current) => ({ ...current, [player.nick]: event.target.value }))} placeholder="body nebo N" /></label>
-            <label className="admin-field"><span className="admin-field-label">Nety</span><input type="number" min="0" value={tipsportNets[player.nick] ?? ''} onChange={(event) => setTipsportNets((current) => ({ ...current, [player.nick]: event.target.value }))} /></label>
-            <label className="admin-field"><span className="admin-field-label">Pořadí Tipsport</span><input type="number" min="1" value={tipsportDailyRanks[player.nick] ?? ''} onChange={(event) => setTipsportDailyRanks((current) => ({ ...current, [player.nick]: event.target.value }))} /></label>
+            <div className="admin-field admin-fantasy-marked-field">
+              <div className="admin-fantasy-captain-heading">
+                <span className="admin-field-label">Body</span>
+                <span className="admin-fantasy-award-mark">Borec<br />při shodě</span>
+              </div>
+              <div className="admin-fantasy-captain-input">
+                <input data-round-column="scores" aria-label={`Body – ${player.name}`} value={scores[player.nick] ?? ''} onChange={(event) => setScores((current) => ({ ...current, [player.nick]: event.target.value }))} placeholder="N" />
+                <label className="admin-fantasy-captain-check admin-fantasy-award-check" title="Borec při shodě"><input data-round-column="award" type="checkbox" aria-label={`Borec při shodě – ${player.name}`} checked={awards.best?.includes(player.nick)} onChange={(event) => setAwards((current) => ({ ...current, best: event.target.checked ? [...(current.best || []), player.nick] : (current.best || []).filter((nick) => nick !== player.nick) }))} /></label>
+              </div>
+            </div>
+            <label className="admin-field"><span className="admin-field-label">Nety</span><input data-round-column="nets" aria-label={`Nety – ${player.name}`} type="number" min="0" value={tipsportNets[player.nick] ?? ''} onChange={(event) => setTipsportNets((current) => ({ ...current, [player.nick]: event.target.value }))} /></label>
+            <label className="admin-field"><span className="admin-field-label">Pořadí Tipsport</span><input data-round-column="rank" aria-label={`Pořadí Tipsport – ${player.name}`} type="number" min="1" value={tipsportDailyRanks[player.nick] ?? ''} onChange={(event) => setTipsportDailyRanks((current) => ({ ...current, [player.nick]: event.target.value }))} /></label>
           </div>)}
+          </div>
           <div className="admin-form-actions">
             <button type="button" className="auth-submit" onClick={saveRound} disabled={isBusy || !selectedTournamentId || players.length === 0}>Uložit kolo</button>
             <button type="button" className="auth-button is-danger" onClick={deleteRound} disabled={isBusy || selectedRoundId === 'new'}>Smazat kolo</button>
           </div>
           {selectedTournament ? <p className="admin-field-help">Vybraný turnaj: {selectedTournament.name}</p> : null}
+        </div>
+        ) : null}
+      </div>
+      <div className="admin-section">
+        {sectionButton('hockey', 'Hokejisté')}
+        {openSection === 'hockey' ? (
+        <div className="admin-tournament-form">
+          <div className="admin-fantasy-hockey-round-selectors">
+            <label className="admin-field"><span className="admin-field-label">Měsíc</span><select value={hockeyMonth?.key ?? ''} disabled={isBusy || !hockeyMonth} onChange={(event) => { setSelectedHockeyMonth(event.target.value); selectHockeyRound('') }}>{hockeyRoundMonths.length ? hockeyRoundMonths.map((month) => <option key={month.key} value={month.key}>{month.label}</option>) : <option value="">Žádná uložená kola</option>}</select></label>
+            <label className="admin-field"><span className="admin-field-label">Kolo</span><select value={selectedHockeyRoundId} disabled={isBusy || !hockeyMonth} onChange={(event) => selectHockeyRound(event.target.value)}><option value="">Vyber uložené kolo</option>{hockeyMonth?.rounds.map((round) => <option key={round._id} value={round._id}>{round.roundNumber}. kolo · {round.date}</option>)}</select></label>
+          </div>
+          <p className="admin-field-help" id={hockeyNameHelpId}>Jména a posty jsou nepovinné. Při shodě přidej dalšího hokejistu tlačítkem + a vyplň všechna jména a společné body. Doplnění uloženého jména potvrď Enterem nebo Tabem. Body zadej po případném násobení kapitána. Post lze vybrat jen jeden.</p>
+          {selectedHockeyRoundId ? <>
+            <fieldset className="admin-fantasy-hockey-players" disabled={isBusy} onKeyDown={handleFantasyHockeyKeyDown}>
+              <div className="admin-fantasy-hockey-row admin-fantasy-hockey-header" aria-hidden="true">
+                <span>Hráč</span><span>Nejlepší hokejista</span><span>Nejhorší hokejista</span>
+              </div>
+              {players.map((player) => <div className="admin-fantasy-hockey-row" data-round-player key={player.nick}>
+                <span className="admin-fantasy-player-name"><strong>{player.name}</strong><small>{player.nick}</small></span>
+                {hockeyFields(player, 'best')}
+                {hockeyFields(player, 'worst')}
+              </div>)}
+            </fieldset>
+            <div className="admin-form-actions">
+              <button type="button" className="auth-submit" onClick={saveHockeyPlayers} disabled={isBusy || players.length === 0}>Uložit hokejisty</button>
+              <span className={`admin-member-message admin-fantasy-save-message${hockeySaveStatus?.state === 'error' ? ' is-error' : ''}`} role={hockeySaveStatus?.state === 'error' ? 'alert' : 'status'}>{hockeySaveStatus?.text}</span>
+            </div>
+          </> : <p className="admin-field-help">Nejdřív vyber již uložené kolo.</p>}
         </div>
         ) : null}
       </div>

@@ -23,6 +23,59 @@ function normalizeFantasyIdentity(value) {
   return String(value ?? '').trim().toLowerCase();
 }
 
+function normalizeFantasyHockeyPlayers(hockeyPlayers, existing, players) {
+  if (!hockeyPlayers || typeof hockeyPlayers !== "object" || Array.isArray(hockeyPlayers)) return { error: "Údaje o hokejistech nejsou platné." };
+  const normalized = { ...(existing || {}) };
+  for (const player of players) {
+    if (!Object.prototype.hasOwnProperty.call(hockeyPlayers, player.playerKey)) continue;
+    const entry = hockeyPlayers[player.playerKey];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return { error: "Údaje o hokejistech nejsou platné." };
+    const result = { ...(normalized[player.playerKey] || {}) };
+    for (const field of ["bestPoints", "worstPoints"]) {
+      const value = entry[field];
+      if (value === undefined) continue;
+      if (value === null || (typeof value === "string" && value.trim() === "")) result[field] = null;
+      else if ((typeof value === "number" || typeof value === "string") && Number.isFinite(Number(value))) result[field] = Number(value);
+      else return { error: "Body hokejisty musí být číslo." };
+    }
+    for (const field of ["bestCaptain", "worstCaptain"]) {
+      if (entry[field] === undefined) continue;
+      if (typeof entry[field] !== "boolean") return { error: "Označení kapitána není platné." };
+      result[field] = entry[field];
+    }
+    for (const field of ["bestName", "worstName"]) {
+      if (entry[field] === undefined) continue;
+      if (entry[field] !== null && (typeof entry[field] !== "string" || entry[field].trim().length > 100)) return { error: "Jméno hokejisty není platné." };
+      result[field] = entry[field]?.trim() || null;
+    }
+    for (const field of ["bestPosition", "worstPosition"]) {
+      if (entry[field] === undefined) continue;
+      if (![null, "", "Ú", "O", "B"].includes(entry[field])) return { error: "Post hokejisty není platný." };
+      result[field] = entry[field] || null;
+    }
+    for (const kind of ["best", "worst"]) {
+      const field = `${kind}AdditionalPlayers`;
+      if (entry[field] !== undefined) {
+        if (!Array.isArray(entry[field])) return { error: "Údaje dalších hokejistů nejsou platné." };
+        const additional = [];
+        for (const hockeyPlayer of entry[field]) {
+          if (!hockeyPlayer || typeof hockeyPlayer !== "object" || Array.isArray(hockeyPlayer)) return { error: "Údaje dalších hokejistů nejsou platné." };
+          if (typeof hockeyPlayer.name !== "string" || !hockeyPlayer.name.trim() || hockeyPlayer.name.trim().length > 100) return { error: "Vyplň jména všech hokejistů při shodě." };
+          if (![null, "", "Ú", "O", "B"].includes(hockeyPlayer.position)) return { error: "Post hokejisty není platný." };
+          if (typeof hockeyPlayer.captain !== "boolean") return { error: "Označení kapitána není platné." };
+          additional.push({ name: hockeyPlayer.name.trim(), position: hockeyPlayer.position || null, captain: hockeyPlayer.captain });
+        }
+        result[field] = additional;
+      }
+      if (result[field]?.length && (!result[`${kind}Name`] || !Number.isFinite(result[`${kind}Points`]))) {
+        return { error: "Při shodě vyplň jména všech hokejistů a jejich společné body." };
+      }
+    }
+    normalized[player.playerKey] = result;
+  }
+  return { value: normalized };
+}
+
 function parseMatchStartTime(value) {
   const text = String(value ?? '').trim();
   if (!text) return Number.NaN;
@@ -625,16 +678,19 @@ function registerSharedRoutes({ app, getDb, requireJwt, requireRole }) {
       if (renamedPlayers.length > 0) {
         const rounds = await db.collection("fantasyRounds").find({ tournamentId }).toArray();
         await Promise.all(rounds.map((round) => {
-          const scores = { ...(round.scores || {}) };
-          let changed = false;
-          for (const player of renamedPlayers) {
-            if (Object.prototype.hasOwnProperty.call(scores, player.previousKey) && !Object.prototype.hasOwnProperty.call(scores, player.nextKey)) {
-              scores[player.nextKey] = scores[player.previousKey];
-              delete scores[player.previousKey];
-              changed = true;
+          const updates = {};
+          for (const field of ["scores", "hockeyPlayers"]) {
+            if (!round[field]) continue;
+            const values = { ...round[field] };
+            for (const player of renamedPlayers) {
+              if (Object.prototype.hasOwnProperty.call(values, player.previousKey) && !Object.prototype.hasOwnProperty.call(values, player.nextKey)) {
+                values[player.nextKey] = values[player.previousKey];
+                delete values[player.previousKey];
+                updates[field] = values;
+              }
             }
           }
-          return changed ? db.collection("fantasyRounds").updateOne({ _id: round._id }, { $set: { scores, updatedAt: new Date() } }) : Promise.resolve();
+          return Object.keys(updates).length ? db.collection("fantasyRounds").updateOne({ _id: round._id }, { $set: { ...updates, updatedAt: new Date() } }) : Promise.resolve();
         }));
       }
       await db.collection("tournaments").updateOne({ _id: tournamentId }, { $set: { productType: "fantasy", updatedAt: new Date() } });
@@ -678,15 +734,40 @@ function registerSharedRoutes({ app, getDb, requireJwt, requireRole }) {
       const existing = ObjectId.isValid(roundId)
         ? await db.collection("fantasyRounds").findOne({ _id: new ObjectId(roundId), tournamentId })
         : await db.collection("fantasyRounds").findOne({ tournamentId, date });
+      const hockeyPlayersUpdate = {};
+      if (req.body?.hockeyPlayers !== undefined) {
+        const normalized = normalizeFantasyHockeyPlayers(req.body.hockeyPlayers, existing?.hockeyPlayers, players);
+        if (normalized.error) return res.status(400).json({ ok: false, message: normalized.error });
+        hockeyPlayersUpdate.hockeyPlayers = normalized.value;
+      }
       const roundNumber = existing?.roundNumber ?? await db.collection("fantasyRounds").countDocuments({ tournamentId }) + 1;
       await db.collection("fantasyRounds").updateOne(
         existing?._id ? { _id: existing._id } : { tournamentId, date },
-        { $set: { tournamentId, date, scores: normalizedScores, tipsportNets: normalizedTipsportNets, tipsportDailyRanks: normalizedTipsportDailyRanks, awards, roundNumber, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
+        { $set: { tournamentId, date, scores: normalizedScores, tipsportNets: normalizedTipsportNets, tipsportDailyRanks: normalizedTipsportDailyRanks, awards, ...hockeyPlayersUpdate, roundNumber, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
         { upsert: true },
       );
       return res.json({ ok: true, message: "Fantasy kolo bylo uloženo." });
     } catch {
       return res.status(500).json({ ok: false, message: "Fantasy kolo se nepodařilo uložit." });
+    }
+  });
+
+  app.put("/api/admin/fantasy/tournaments/:id/rounds/:roundId/hockey-players", requireJwt, requireRole("admin"), async (req, res) => {
+    try {
+      if (!ObjectId.isValid(req.params.id) || !ObjectId.isValid(req.params.roundId)) return res.status(400).json({ ok: false, message: "Turnaj nebo kolo není platné." });
+      const tournamentId = new ObjectId(req.params.id);
+      const roundId = new ObjectId(req.params.roundId);
+      const db = getDb();
+      const round = await db.collection("fantasyRounds").findOne({ _id: roundId, tournamentId });
+      if (!round) return res.status(404).json({ ok: false, message: "Fantasy kolo nebylo nalezeno." });
+      const players = await db.collection("fantasyPlayers").find({ tournamentId }).sort({ order: 1 }).toArray();
+      const normalized = normalizeFantasyHockeyPlayers(req.body?.hockeyPlayers, round.hockeyPlayers, players);
+      if (normalized.error) return res.status(400).json({ ok: false, message: normalized.error });
+      const result = await db.collection("fantasyRounds").updateOne({ _id: roundId, tournamentId }, { $set: { hockeyPlayers: normalized.value, updatedAt: new Date() } });
+      if (!result.matchedCount) return res.status(404).json({ ok: false, message: "Fantasy kolo nebylo nalezeno." });
+      return res.json({ ok: true, message: "Hokejisté byli uloženi.", hockeyPlayers: normalized.value });
+    } catch {
+      return res.status(500).json({ ok: false, message: "Hokejisty se nepodařilo uložit." });
     }
   });
 
@@ -770,7 +851,7 @@ function registerSharedRoutes({ app, getDb, requireJwt, requireRole }) {
           return { id: player._id?.toString() || player.playerKey, userId: player.userId || '', name, nameOverride: Boolean(player.nameOverride), nick, avatar, entryFeePaidByPeriod: sanitizeEntryFeePaidByPeriod(player.entryFeePaidByPeriod) };
         }),
         periods: (periods.length ? periods : generatedPeriods).map(({ id, label, months, roundDates }) => ({ id, label, months, roundDates })),
-        rounds: rounds.map((round) => [round.date, playerKeys.map((key) => Object.prototype.hasOwnProperty.call(round.scores || {}, key) ? round.scores[key] : ''), round.awards || {}, round.tipsportNets || {}, round.tipsportDailyRanks || {}]),
+        rounds: rounds.map((round) => [round.date, playerKeys.map((key) => Object.prototype.hasOwnProperty.call(round.scores || {}, key) ? round.scores[key] : ''), round.awards || {}, round.tipsportNets || {}, round.tipsportDailyRanks || {}, round.hockeyPlayers || {}]),
         seasonStats: Object.fromEntries(seasonStats.map(({ playerKey, ...stats }) => [playerKey, { bestDailyRank: stats.bestDailyRank, bestPeriodRank: stats.bestPeriodRank, finalFantasyRank: stats.finalFantasyRank, finalFantasyNets: stats.finalFantasyNets, fantasyNets: stats.fantasyNets }])),
         prizeMoneyByPeriod,
         longTermBankByPeriod,
@@ -867,7 +948,7 @@ function registerSharedRoutes({ app, getDb, requireJwt, requireRole }) {
         db.collection("fantasyRounds").find({ tournamentId }).sort({ roundNumber: 1 }).toArray(),
       ]);
       const rounds = sortFantasyRounds(storedRounds, tournament?.startDate);
-      return res.json({ ok: true, rounds: rounds.map((round, index) => ({ _id: round._id.toString(), date: round.date, roundNumber: index + 1, scores: round.scores || {}, tipsportNets: round.tipsportNets || {}, tipsportDailyRanks: round.tipsportDailyRanks || {}, awards: round.awards || {} })) });
+      return res.json({ ok: true, rounds: rounds.map((round, index) => ({ _id: round._id.toString(), date: round.date, roundNumber: index + 1, scores: round.scores || {}, tipsportNets: round.tipsportNets || {}, tipsportDailyRanks: round.tipsportDailyRanks || {}, awards: round.awards || {}, hockeyPlayers: round.hockeyPlayers || {} })) });
     } catch {
       return res.status(500).json({ ok: false, message: "Fantasy kola se nepodařilo načíst." });
     }

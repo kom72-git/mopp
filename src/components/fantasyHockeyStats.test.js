@@ -1,0 +1,128 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { formatHockeyPoints, formatHockeyShare, getHockeyStats } from './fantasyHockeyStats.js'
+
+const round = (players, scores = []) => ['1.1', scores, {}, {}, {}, players]
+
+test('rounds displayed averages to whole points while retaining decimal scores', () => {
+  assert.equal(formatHockeyPoints(1.75, true), '2')
+  assert.equal(formatHockeyPoints(-1.5, true), '-2')
+  assert.equal(formatHockeyPoints(3.5, false), '3,5')
+  assert.equal(formatHockeyShare(12.56), '12,6 %')
+})
+
+test('missing values do not count as zero and older rounds are supported', () => {
+  const stats = getHockeyStats([['1.1', []], round({ other: { bestPoints: 5 } }), round({ player: { bestPoints: null } })], 'player')
+  assert.deepEqual(stats, {
+    hockeyBestMax: null,
+    hockeyBestAverage: null,
+    hockeyBestCaptain: false,
+    hockeyBestName: null,
+    hockeyBestTied: false,
+    hockeyBestShare: null,
+    hockeyBestShareMax: null,
+    hockeyWorstMin: null,
+    hockeyWorstAverage: null,
+    hockeyWorstCaptain: false,
+    hockeyWorstName: null,
+    hockeyWorstTied: false,
+  })
+})
+
+test('selects the name at the extreme, marking ties without selecting unrelated rounds', () => {
+  const rounds = [
+    round({ player: { bestPoints: 10, bestName: 'J. Novák', bestPosition: 'O', worstPoints: -2, worstName: 'P. Svoboda', worstPosition: 'Ú' } }),
+    round({ player: { bestPoints: 10, bestName: 'J. Dvořák', bestPosition: 'B', worstPoints: -1, worstName: 'Jiný' } }),
+    round({ player: { bestPoints: 2, bestName: 'Jiný', worstPoints: 0 } }),
+  ]
+  const stats = getHockeyStats(rounds, 'player')
+  assert.equal(stats.hockeyBestName, 'J. Novák (O)')
+  assert.equal(stats.hockeyBestTied, true)
+  assert.equal(stats.hockeyWorstName, 'P. Svoboda (Ú)')
+  assert.equal(stats.hockeyWorstTied, false)
+  assert.equal(getHockeyStats([rounds[1]], 'player').hockeyBestName, 'J. Dvořák (B)')
+  assert.equal(getHockeyStats([rounds[1]], 'player').hockeyBestTied, false)
+  const missingFirst = getHockeyStats([round({ player: { bestPoints: 10 } }), rounds[1]], 'player')
+  assert.equal(missingFirst.hockeyBestName, 'J. Dvořák (B)')
+  assert.equal(missingFirst.hockeyBestTied, true)
+})
+
+test('displays the count of tied hockey players and recognises their captain without counting points twice', () => {
+  const tied = round({ player: {
+    bestPoints: 10, bestName: 'J. Flek', bestCaptain: false,
+    bestAdditionalPlayers: [{ name: 'J. Kovář', position: 'Ú', captain: true }, { name: 'P. Novák', position: 'B', captain: false }],
+    worstPoints: -2, worstName: 'Jiný', worstAdditionalPlayers: [{ name: 'Další', position: 'O', captain: false }],
+  } }, [20])
+  const stats = getHockeyStats([tied], 'player', 0)
+  assert.equal(stats.hockeyBestName, '3 hráči')
+  assert.equal(stats.hockeyWorstName, '2 hráči')
+  assert.equal(stats.hockeyBestCaptain, true)
+  assert.equal(stats.hockeyWorstCaptain, false)
+  assert.equal(stats.hockeyBestAverage, 10)
+  assert.equal(stats.hockeyBestShare, 50)
+  assert.equal(stats.hockeyBestTied, false)
+  assert.equal(getHockeyStats([tied, tied], 'player', 0).hockeyBestTied, true)
+})
+
+test('calculates the share using the correct player and averages individual rounds', () => {
+  const stats = getHockeyStats([
+    round({ player: { bestPoints: 10, bestCaptain: true } }, [999, 20]),
+    round({ player: { bestPoints: 20 } }, [999, 100]),
+    round({ player: { bestPoints: 0 } }, [999, 10]),
+    round({ player: { bestPoints: 5 } }, [999, 0]),
+    round({ player: { bestPoints: null } }, [999, 10]),
+    round({ player: { bestPoints: 10 } }, [999, 'N']),
+    ['1.1', [999, 10]],
+  ], 'player', 1)
+  assert.equal(stats.hockeyBestShare, (50 + 20 + 0) / 3)
+  assert.equal(stats.hockeyBestShareMax, 50)
+})
+
+test('reports no share when no round has both a value and a nonzero total', () => {
+  const stats = getHockeyStats([
+    round({ player: { bestPoints: 10 } }, [0]),
+    round({ player: { bestPoints: 5 } }, ['N']),
+    round({ player: { bestPoints: null } }, [20]),
+  ], 'player', 0)
+  assert.equal(stats.hockeyBestShare, null)
+  assert.equal(stats.hockeyBestShareMax, null)
+})
+
+test('retains negative and over-100 percent shares', () => {
+  assert.equal(getHockeyStats([round({ player: { bestPoints: -5 } }, [10])], 'player', 0).hockeyBestShare, -50)
+  assert.equal(getHockeyStats([round({ player: { bestPoints: 15 } }, [10])], 'player', 0).hockeyBestShare, 150)
+  assert.equal(getHockeyStats([round({ player: { bestPoints: -5 } }, [10]), round({ player: { bestPoints: -2 } }, [10])], 'player', 0).hockeyBestShareMax, -20)
+})
+
+test('averages only filled values and preserves zero, negatives and decimals', () => {
+  const stats = getHockeyStats([
+    round({ player: { bestPoints: 0, worstPoints: -2.5 } }),
+    round({ player: { bestPoints: 3.5, worstPoints: 0 } }),
+    round({ player: { worstPoints: null } }),
+  ], 'player')
+  assert.equal(stats.hockeyBestMax, 3.5)
+  assert.equal(stats.hockeyBestAverage, 1.75)
+  assert.equal(stats.hockeyWorstMin, -2.5)
+  assert.equal(stats.hockeyWorstAverage, -1.25)
+})
+
+test('captain marks belong to the extreme, including ties', () => {
+  const stats = getHockeyStats([
+    round({ player: { bestPoints: 10, worstPoints: -1, bestCaptain: false, worstCaptain: true } }),
+    round({ player: { bestPoints: 10, worstPoints: -3, bestCaptain: true, worstCaptain: false } }),
+    round({ player: { bestPoints: 2, worstPoints: -3, bestCaptain: true, worstCaptain: true } }),
+  ], 'player')
+  assert.equal(stats.hockeyBestMax, 10)
+  assert.equal(stats.hockeyBestCaptain, true)
+  assert.equal(stats.hockeyWorstMin, -3)
+  assert.equal(stats.hockeyWorstCaptain, true)
+})
+
+test('captain in another round does not mark a non-captain extreme', () => {
+  const stats = getHockeyStats([
+    round({ player: { bestPoints: 15, worstPoints: -4 } }),
+    round({ player: { bestPoints: 12, worstPoints: 0, bestCaptain: true, worstCaptain: true } }),
+  ], 'player')
+  assert.equal(stats.hockeyBestCaptain, false)
+  assert.equal(stats.hockeyWorstCaptain, false)
+})

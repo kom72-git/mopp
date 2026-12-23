@@ -35,6 +35,14 @@ Frontend bezi na `http://localhost:4173`.
 Frontend proxy smeruje `/api` na `http://localhost:4000`.
 
 Fantasy kola se radi podle dne a mesice, nikoli podle poradi zapisu. Rok se urcuje od mesice zacatku turnaje; bez nastaveneho zacatku zacina sezona v cervenci. Datum kola se zadava jako `den.mesic` (napr. `17.12`).
+V administraci se nejprve ulozi kolo a potom se v samostatne sekci Hokejiste vybere ulozene kolo. U kazdeho ucastnika lze zadat body nejlepsiho a nejhorsiho hokejisty po zapocteni kapitana a nepovinne jejich jmena a posty (U, O, B). Ulozena jmena z kol daneho turnaje se nabizeji pri dalsim zapisu, bez samostatneho seznamu hokejistu. Znacka C udava, zda slo o kapitana; vychozi stav je u obou nezaskrtnuty. Ulozeni hokejistu nemeni vysledky kola. Verejna tabulka Hokejiste ukazuje za jednotlive kolo oba vysledky, za mesic nebo sezonu extrema a prumery z vyplnenych hodnot zaokrouhlene na cele body. U extremu se zobrazi prvni dostupne jmeno; pri stejnem extremu ve vice kolech cervene. C u extremu znamena, ze ho alespon jednou dosahl kapitan. Body se jiz dale nenasobi.
+V sekci Hokejiste se kola vybiraji podle mesice; nejdrive se nabizi nejaktualnejsi mesic a jeho kola od nejnovejsiho.
+Mesicni i celkovy souhrn ukazuji maximalni procentni podil nejlepsiho hokejisty na bodech sestavy a prumer bodu nejlepsich i nejhorsich hokejistu v jednotlivych kolech.
+Pri shode v jednom kole lze tlacitkem + pridat dalsi hokejisty se spolecnymi body a vlastnim postem a kapitanem. Pri shode je nutne vyplnit jmena vsech hokejistu a body. Verejna tabulka zobrazi misto jmena pocet hokejistu; C znamena, ze alespon jeden z nich byl kapitan.
+Pri potvrzeni nabidnuteho jmena Enterem nebo Tabem se doplni i drive ulozeny post, pokud je pro dane jmeno jednoznacny. Kapitan se automaticky nemeni.
+Pri psani jmena lze hledat i podle casti prijmeni bez diakritiky a navrzene doplneni potvrdit Enterem nebo Tabem; bez potvrzeni zustava pouze napsany text.
+Sloupec Nejlepsi prinos ukazuje procento bodu nejlepsiho hokejisty z celkovych bodu ucastnika v kole. V souhrnu je aritmeticky prumer podilu z kol s vyplnenymi udaji a nenulovym celkovym vysledkem; jinak se zobrazi pomlcka.
+V zapisu kola sipky presouvaji kurzor mezi poli; sipky nahoru a dolu ve stejnem sloupci mezi hraci. Zaskrtavatka lze prepinat mezernikem nebo Enterem.
 
 Preview build pouziva `http://localhost:4174` pouze kdyz spustis `npm run preview`.
 Pri beznem vyvoji (`npm run dev`) tenhle port bezne nebezi.

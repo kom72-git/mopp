@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { chartColors, fantasyLongTermBankByPeriod, fantasyPlayers, fantasyPrizeMoneyByPeriod, fantasyRounds, fantasySeasonStats, periods } from '../data/fantasyArchive'
+import { formatHockeyPoints, formatHockeyShare, getHockeyStats } from './fantasyHockeyStats'
 
 function rankPlayers(players, rounds, lastRound = rounds.at(-1)) {
   return players
@@ -73,6 +74,7 @@ function getPlayerStats(rounds, player, periodId = 'all', seasonStats = fantasyS
   return {
     ...seasonStats[player.nick],
     ...periodStats,
+    ...getHockeyStats(rounds, player.nick, player.playerIndex),
     fantasyNets: selectedRoundOnly ? roundNets : periodStats.fantasyNets ?? (Number(seasonStats[player.nick]?.finalFantasyNets ?? seasonStats[player.nick]?.fantasyNets) || 0),
     worstDailyRank: dailyRankValues.length ? Math.max(...dailyRankValues) : null,
     bestDailyRank: selectedRoundDailyRank ?? (dailyRankValues.length ? Math.min(...dailyRankValues) : null) ?? periodStats.bestDailyRank ?? seasonStats[player.nick]?.bestDailyRank,
@@ -94,16 +96,31 @@ function getMetricValue(player, key) {
 function formatMetricValue(value, key) {
   if (value === 'N') return 'N'
   if (value === '') return '-'
-  if ((key.includes('Rank') || key.startsWith('awards.') || key === 'fantasyNets' || key === 'prizeMoney') && (value === null || value === undefined)) return '-'
+  if ((key.includes('Rank') || key.startsWith('awards.') || key.startsWith('hockey') || key === 'fantasyNets' || key === 'prizeMoney') && (value === null || value === undefined)) return '-'
   if (!Number.isFinite(value)) return 'N'
   if (key.includes('Rank')) return `${value.toLocaleString('cs-CZ')}.`
   if (key === 'prizeMoney') return `${value.toLocaleString('cs-CZ')} Kč`
+  if (key === 'hockeyBestShare' || key === 'hockeyBestShareMax') return formatHockeyShare(value)
+  if (key.startsWith('hockey')) return formatHockeyPoints(value, key.endsWith('Average'))
   return value.toLocaleString('cs-CZ')
 }
 
 function getDisplayMetricValue(player, key, selectedRound) {
   if (selectedRound && key === 'points') return player.last ?? ''
   return getMetricValue(player, key)
+}
+
+function renderDisplayMetric(player, key, selectedRound) {
+  const value = getDisplayMetricValue(player, key, selectedRound)
+  if (!key.startsWith('hockey')) return formatMetricValue(value, key)
+  const isCaptain = key === 'hockeyBestMax' ? player.hockeyBestCaptain : key === 'hockeyWorstMin' && player.hockeyWorstCaptain
+  const label = selectedRound ? 'Kapitán mezi hokejisty s tímto výsledkem' : 'Kapitán alespoň v jednom kole s tímto výsledkem'
+  const points = <span className="fantasy-hockey-value">{formatMetricValue(value, key)}{isCaptain && Number.isFinite(value) ? <span className="fantasy-captain-badge" role="img" aria-label={label} title={label}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M9 3.3A4 4 0 1 0 9 8.7" /></svg></span> : null}</span>
+  if (!Number.isFinite(value) || (key !== 'hockeyBestMax' && key !== 'hockeyWorstMin')) return points
+  const name = key === 'hockeyBestMax' ? player.hockeyBestName : player.hockeyWorstName
+  const tied = key === 'hockeyBestMax' ? player.hockeyBestTied : player.hockeyWorstTied
+  if (!name) return points
+  return <span className={`fantasy-hockey-result${isCaptain ? ' has-captain' : ''}`}>{points}<span className={`fantasy-hockey-name${tied ? ' is-tied' : ''}`} title={tied ? `${name} – stejný bodový výkon ve více kolech` : name}>{name}</span></span>
 }
 
 function getTotalPrizeMoney(player) {
@@ -152,6 +169,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
   const touchLegendHandledRef = useRef(false)
   const fantasyOneTableRef = useRef(null)
   const playerDetailRef = useRef(null)
+  const isFantasyDataLoading = isDbFantasy && !fantasyData
   const activeFantasyPlayers = fantasyData?.players ?? (isDbFantasy ? [] : fantasyPlayers)
   const activePeriodsRaw = fantasyData?.periods?.length ? fantasyData.periods : (isDbFantasy ? [{ id: 'all', label: 'Celkem' }] : periods)
   const activeFantasyRounds = fantasyData?.rounds ?? (isDbFantasy ? [] : fantasyRounds)
@@ -189,7 +207,6 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
   const visibleRounds = selectedRoundIndex === null ? periodRounds : periodRounds.slice(0, selectedRoundIndex + 1)
   const selectedRound = selectedRoundIndex === null ? null : periodRounds[selectedRoundIndex]
   const rankingRounds = selectedRound ? [selectedRound] : visibleRounds
-  const selectedTournamentRoundIndex = selectedRound ? activeFantasyRounds.indexOf(selectedRound) : activeFantasyRounds.indexOf(visibleRounds.at(-1))
   const lastRound = selectedRound ?? (periodId === 'all' ? visibleRounds.at(-1) : visibleRounds.at(-2))
   const standings = rankPlayers(activeFantasyPlayers, rankingRounds, selectedRound ?? lastRound)
   const totalStandings = rankPlayers(activeFantasyPlayers, activeFantasyRounds)
@@ -210,13 +227,14 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
     return () => { cancelled = true }
   }, [isDbFantasy, refreshKey, selectedTournamentId])
   useEffect(() => {
+    if (isFantasyDataLoading) return
     const currentNicks = new Set(activeFantasyPlayers.map((player) => player.nick))
     setVisiblePlayerNicks((visible) => {
       const retained = visible.filter((nick) => currentNicks.has(nick))
       const newPlayers = activeFantasyPlayers.map((player) => player.nick).filter((nick) => !visible.includes(nick))
-      return [...retained, ...newPlayers]
+      return retained.length === visible.length && newPlayers.length === 0 ? visible : [...retained, ...newPlayers]
     })
-  }, [activeFantasyPlayers])
+  }, [activeFantasyPlayers, isFantasyDataLoading])
   const standingsWithStats = useMemo(() => standings.map((player) => ({ ...player, ...getPlayerStats(rankingRounds, player, periodId, activeSeasonStats, activePrizeMoneyByPeriod, activeLongTermBankByPeriod, activeTipsportStatsByPeriod, Boolean(selectedRound)) })), [activeLongTermBankByPeriod, activePrizeMoneyByPeriod, activeSeasonStats, activeTipsportStatsByPeriod, periodId, rankingRounds, selectedRound, standings])
   const displayedStandings = useMemo(() => [...standingsWithStats].sort((first, second) => {
     const firstValue = sort.key === 'prizeMoney' ? getDisplayedPrizeMoney(first, periodId, activePrizeMoneyByPeriod) : getMetricValue(first, sort.key)
@@ -306,16 +324,19 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
   }
 
   const changeSort = (key) => {
-    const defaultDirection = key === 'worstDailyRank' ? 'desc' : key === 'worstScore' || key === 'awards.bestMinScore' || key.includes('Rank') ? 'asc' : 'desc'
+    const defaultDirection = key === 'worstDailyRank' ? 'desc' : key === 'worstScore' || key === 'awards.bestMinScore' || key === 'hockeyWorstMin' || key === 'hockeyWorstAverage' || key.includes('Rank') ? 'asc' : 'desc'
     setSort((current) => current.key === key
       ? { key, direction: current.direction === 'desc' ? 'asc' : 'desc' }
       : { key, direction: defaultDirection })
   }
 
-  const sortLabel = (key, label) => `${label}, ${sort.key === key ? (sort.direction === 'desc' ? 'sestupně' : 'vzestupně') : 'seřadit'}`
+  const isHockeySummary = !selectedRound
   const statViews = {
     standings: [['prizeMoney', 'Peníze'], ['average', 'Průměr'], ['averageLastFive', 'Průměr z posledních 5 kol'], ['points', 'Body']],
     performance: [['worstScore', 'Body'], ['awards.best', 'Borec kola'], ['awards.worst', 'Kopyto kola'], ['awards.bestMinScore', 'Borec kola'], ['awards.worstMaxScore', 'Kopyto kola'], ['bestScore', 'Body']],
+    hockey: selectedRound
+      ? [['hockeyWorstMin', 'Body'], ['hockeyBestShare', 'Nejlepší hráč'], ['hockeyBestMax', 'Body']]
+      : [['hockeyWorstAverage', 'Body'], ['hockeyWorstMin', 'Body'], ['hockeyBestAverage', 'Body'], ['hockeyBestShareMax', 'Přínos'], ['hockeyBestMax', 'Body']],
     prizes: selectedRound
       ? [['fantasyNets', 'Nety'], ['bestDailyRank', 'Tipsport pořadí']]
       : [['bestPeriodRank', periodId === 'all' ? `Nejlepší ${fantasyPeriodRankLabel.toLowerCase()}` : `Umístění ${period?.label?.toLocaleLowerCase('cs-CZ') ?? ''}`], ...(hasFinalFantasyRanks ? [['finalFantasyRank', 'Konečné umístění']] : []), ['fantasyNets', 'Nety'], ...(periodId === 'all' ? [['worstDailyRank', 'Nejhorší denní']] : []), ['bestDailyRank', 'Nejlepší denní']],
@@ -331,11 +352,22 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
     else if (key === 'bestPeriodRank') compactLabel = periodId === 'all' ? `Nej ${fantasyPeriodRankLabel === 'Měsíční' ? 'měsíční' : 'týdenní'}` : `Umístění ${period?.label?.toLocaleLowerCase('cs-CZ') ?? ''}`
     else if (key === 'worstDailyRank') compactLabel = 'Nejhorší'
     else if (key === 'finalFantasyRank') wideLabel = compactLabel = 'Konečné'
+    else if (key === 'hockeyBestMax') wideLabel = compactLabel = 'Body nejlepšího'
+    else if (key === 'hockeyBestShareMax' || (key === 'hockeyBestShare' && selectedRound)) wideLabel = compactLabel = 'Přínos nejlepšího'
+    else if (key === 'hockeyBestAverage' && isHockeySummary) wideLabel = compactLabel = 'Body nejlepšího'
+    else if (key === 'hockeyBestAverage' || key === 'hockeyBestShare') wideLabel = compactLabel = 'Nejlepší'
+    else if (key === 'hockeyWorstMin') wideLabel = compactLabel = 'Body nejhoršího'
+    else if (key === 'hockeyWorstAverage') wideLabel = compactLabel = isHockeySummary ? 'Body nejhoršího' : 'Nejhorší'
     let qualifier = key === 'bestScore' || key.endsWith('MaxScore')
       ? 'MAX'
       : key === 'worstScore' || key.endsWith('MinScore')
         ? 'MIN'
         : null
+    if (key === 'hockeyBestMax') qualifier = 'MAX'
+    if (key === 'hockeyWorstMin') qualifier = 'MIN'
+    if (key === 'hockeyBestAverage' || key === 'hockeyWorstAverage') qualifier = isHockeySummary ? 'PRŮM.' : 'BODY Ø'
+    if (key === 'hockeyBestShare') qualifier = selectedRound ? null : 'PŘÍNOS Ø'
+    if (key === 'hockeyBestShareMax') qualifier = 'MAX'
     if (!selectedRound && (key === 'bestDailyRank' || key === 'worstDailyRank')) {
       wideLabel = compactLabel = 'Denní'
       qualifier = key === 'bestDailyRank' ? 'NEJLEPŠÍ' : 'NEJHORŠÍ'
@@ -352,7 +384,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
     const labelContent = (text, badge = qualifier) => badge
       ? <span className="fantasy-label-stack"><span className="fantasy-label-name">{labelName(text)}{suffix}</span><span className="fantasy-minmax-badge">{badge}</span></span>
       : <span className="fantasy-label-name">{labelName(text)}{suffix}</span>
-    const title = key === 'averageLastFive' ? 'Průměr bodů z posledních 5 Fantasy kol' : undefined
+    const title = key === 'averageLastFive' ? 'Průměr bodů z posledních 5 Fantasy kol' : key === 'hockeyBestShare' ? (selectedRound ? 'Podíl bodů nejlepšího hokejisty na celkovém výsledku v kole' : 'Průměr přínosů nejlepšího hokejisty v jednotlivých kolech') : undefined
     return <><span className="fantasy-label-wide" title={title}>{labelContent(wideLabel)}</span><span className="fantasy-label-compact" title={title}>{labelContent(compactLabel, key === 'averageLastFive' ? '5' : qualifier)}</span></>
   }
   const metricDescriptions = {
@@ -373,15 +405,20 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
       : `Umístění ve Fantasy Tipsport za ${period?.label ?? ''}`,
     finalFantasyRank: 'Konečné umístění ve Fantasy Tipsport',
     fantasyNets: 'Počet získaných Fantasy netů',
+    hockeyBestMax: selectedRound ? 'Nejlepší body hokejisty v kole' : 'Nejvyšší bodový výkon hokejisty',
+    hockeyBestAverage: 'Průměr bodů nejlepších hokejistů',
+    hockeyBestShare: selectedRound ? 'Podíl bodů nejlepšího hokejisty na celkovém výsledku v kole' : 'Průměr přínosů nejlepšího hokejisty v jednotlivých kolech',
+    hockeyBestShareMax: 'Nejvyšší přínos nejlepšího hokejisty v jednotlivém kole',
+    hockeyWorstMin: selectedRound ? 'Nejhorší body hokejisty v kole' : 'Nejnižší bodový výkon hokejisty',
+    hockeyWorstAverage: 'Průměr bodů nejhorších hokejistů',
   }
+  const sortLabel = (key, label) => `${key.startsWith('hockey') ? metricDescriptions[key] : label}, ${sort.key === key ? (sort.direction === 'desc' ? 'sestupně' : 'vzestupně') : 'seřadit'}`
   const statViewEyebrow = (columns.some(([key]) => key === sort.key) ? metricDescriptions[sort.key] : null) ?? {
     standings: 'Pořadí hráčů',
     performance: 'Bodový výkon hráčů',
     prizes: 'Umístění ve Fantasy Tipsport',
+    hockey: 'Body nejlepších a nejhorších hokejistů',
   }[statView]
-  const statViewContext = selectedRound
-    ? `${statViewEyebrow} (po ${selectedTournamentRoundIndex + 1}. kole turnaje)`
-    : statViewEyebrow
   const getDefaultTipsportSortKey = (targetPeriodId, isRoundSelected) => {
     const hasPeriodRanks = activeFantasyPlayers.some((player) => {
       const rank = activeTipsportStatsByPeriod[targetPeriodId]?.[player.nick]?.bestPeriodRank
@@ -391,7 +428,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
   }
   const defaultTipsportSortKey = getDefaultTipsportSortKey(periodId, Boolean(selectedRound))
   const resetSelectionSort = (targetPeriodId, isRoundSelected) => setSort({
-    key: statView === 'prizes' ? getDefaultTipsportSortKey(targetPeriodId, isRoundSelected) : 'points',
+    key: statView === 'prizes' ? getDefaultTipsportSortKey(targetPeriodId, isRoundSelected) : statView === 'hockey' ? 'hockeyBestMax' : 'points',
     direction: statView === 'prizes' ? 'asc' : 'desc',
   })
   const showPlayerDetail = (nick) => {
@@ -452,7 +489,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
         <div className="panel-head">
           <div>
             <h2>{selectedRound ? formatFantasyDate(selectedRound[0]) : `Pořadí · ${period.label}`}</h2>
-            <span className="fantasy-eyebrow">{statViewContext}</span>
+            <span className="fantasy-eyebrow">{statViewEyebrow}</span>
           </div>
           <span className="fantasy-round-count">{visibleRounds.length} kol</span>
         </div>
@@ -461,10 +498,10 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
 
         <div className="fantasy-table-controls">
           <div className="fantasy-stat-view" role="tablist" aria-label="Porovnání hráčů">
-            {[['standings', 'Pořadí'], ['performance', 'Výkon'], ['prizes', 'Tipsport']].map(([key, label]) => (
+            {[['standings', 'Pořadí'], ['performance', 'Výkon'], ['prizes', 'Tipsport'], ['hockey', 'Hokejisté']].map(([key, label]) => (
               <button key={key} type="button" role="tab" aria-selected={statView === key} className={`player-window-tab ${statView === key ? 'is-active' : ''}`} onClick={() => {
                 setStatView(key)
-                const defaultKey = key === 'standings' ? 'points' : key === 'performance' ? 'bestScore' : defaultTipsportSortKey
+                const defaultKey = key === 'standings' ? 'points' : key === 'performance' ? 'bestScore' : key === 'hockey' ? 'hockeyBestMax' : defaultTipsportSortKey
                 setSort({ key: defaultKey, direction: defaultKey.includes('Rank') ? 'asc' : 'desc' })
               }}>{label}</button>
             ))}
@@ -483,7 +520,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
           </div>
         </div>
 
-        <div className={`fantasy-table-head is-${statView} ${tableWidthClass}`}>
+        <div className={`fantasy-table-head is-${statView} ${tableWidthClass} ${statView === 'hockey' ? 'is-hockey-ungrouped' : ''} ${statView === 'hockey' && isHockeySummary ? 'is-hockey-summary' : ''} ${statView === 'hockey' && selectedRound ? 'is-hockey-round' : ''}`}>
           <span>#</span>
           <span>±</span>
           <span>Hráč</span>
@@ -493,16 +530,16 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
           {displayedStandings.map((player, displayedIndex) => {
             const rank = displayedIndex + 1
             const standingsRank = rankByPlayer.get(player.name)
-            const shift = visibleRounds.length > 1 ? (previousRankByPlayer.get(player.name) ?? standingsRank) - standingsRank : 0
+            const shift = statView !== 'hockey' && visibleRounds.length > 1 ? (previousRankByPlayer.get(player.name) ?? standingsRank) - standingsRank : 0
             return (
-              <article className={`stand-card fantasy-table-row is-${statView} ${tableWidthClass} ${selectedPlayerNick === player.nick ? 'is-selected' : ''}`} key={player.name} role="button" tabIndex={0} onClick={() => showPlayerDetail(player.nick)} onKeyDown={(event) => {
+              <article className={`stand-card fantasy-table-row is-${statView} ${tableWidthClass} ${statView === 'hockey' && isHockeySummary ? 'is-hockey-summary' : ''} ${selectedPlayerNick === player.nick ? 'is-selected' : ''}`} key={player.name} role="button" tabIndex={0} onClick={() => showPlayerDetail(player.nick)} onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault()
                   showPlayerDetail(player.nick)
                 }
               }}>
                 <span className={`fantasy-rank is-rank-${rank}`}>{rank}</span>
-                <span className={`fantasy-rank-shift ${shift > 0 ? 'is-up' : shift < 0 ? 'is-down' : 'is-flat'}`} aria-label={shift > 0 ? `posun nahoru o ${shift}` : shift < 0 ? `posun dolů o ${Math.abs(shift)}` : 'beze změny'}>
+                <span className={`fantasy-rank-shift ${shift > 0 ? 'is-up' : shift < 0 ? 'is-down' : 'is-flat'}`} aria-label={statView === 'hockey' ? 'posun pořadí není k dispozici' : shift > 0 ? `posun nahoru o ${shift}` : shift < 0 ? `posun dolů o ${Math.abs(shift)}` : 'beze změny'}>
                   {shift > 0 ? `↑${shift}` : shift < 0 ? `↓${Math.abs(shift)}` : '–'}
                 </span>
                 <span className="fantasy-player-name">
@@ -510,9 +547,9 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
                   <span className="fantasy-player-identity"><span>{player.name}</span><small>{player.nick}</small></span>
                 </span>
                 <span className="fantasy-row-metrics">
-                  {columns.slice(0, -1).map(([key, label]) => <span key={key} className={`${metricClass(key)} fantasy-cell fantasy-cell-${key === 'fantasyNets' ? 'nets' : 'secondary'} ${key === 'prizeMoney' ? 'fantasy-money-cell' : ''} ${sort.key === key ? 'is-active-sort' : ''}`}><small className="fantasy-cell-label">{metricLabel(key, label)}</small>{key === 'prizeMoney' ? (payoutMode === 'longTerm' ? <span>{getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts) > 0 ? <span className="bank-icon" aria-hidden="true">💰</span> : null} {formatMetricValue(getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts), key)}</span> : <><span>{formatMetricValue(getDisplayedPrizeMoney(player, periodId, activePrizeMoneyByPeriod), key)}</span>{getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts) > 0 ? <small>+ <span className="bank-icon" aria-hidden="true">💰</span> {formatMetricValue(getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts), key)}</small> : null}</>) : formatMetricValue(getDisplayMetricValue(player, key, selectedRound), key)}</span>)}
+                  {columns.slice(0, -1).map(([key, label]) => <span key={key} className={`${metricClass(key)} fantasy-cell fantasy-cell-${key === 'fantasyNets' ? 'nets' : 'secondary'} ${key === 'prizeMoney' ? 'fantasy-money-cell' : ''} ${sort.key === key ? 'is-active-sort' : ''}`}><small className="fantasy-cell-label">{metricLabel(key, label)}</small>{key === 'prizeMoney' ? (payoutMode === 'longTerm' ? <span>{getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts) > 0 ? <span className="bank-icon" aria-hidden="true">💰</span> : null} {formatMetricValue(getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts), key)}</span> : <><span>{formatMetricValue(getDisplayedPrizeMoney(player, periodId, activePrizeMoneyByPeriod), key)}</span>{getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts) > 0 ? <small>+ <span className="bank-icon" aria-hidden="true">💰</span> {formatMetricValue(getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts), key)}</small> : null}</>) : renderDisplayMetric(player, key, selectedRound)}</span>)}
                 </span>
-                <span className={`${metricClass(columns.at(-1)[0])} fantasy-points fantasy-cell-tipsport-rank ${columns.at(-1)[0] === 'prizeMoney' ? 'fantasy-money-cell' : ''} ${sort.key === columns.at(-1)[0] ? 'is-active-sort' : ''}`.trim()}><small className="fantasy-points-label">{metricLabel(columns.at(-1)[0], columns.at(-1)[1])}</small>{columns.at(-1)[0] === 'prizeMoney' ? (payoutMode === 'longTerm' ? <span>{getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts) > 0 ? <span className="bank-icon" aria-hidden="true">💰</span> : null} {formatMetricValue(getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts), 'prizeMoney')}</span> : <><span>{formatMetricValue(getDisplayedPrizeMoney(player, periodId, activePrizeMoneyByPeriod), 'prizeMoney')}</span>{getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts) > 0 ? <small>+ <span className="bank-icon" aria-hidden="true">💰</span> {formatMetricValue(getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts), 'prizeMoney')}</small> : null}</>) : formatMetricValue(getDisplayMetricValue(player, columns.at(-1)[0], selectedRound), columns.at(-1)[0])}</span>
+                <span className={`${metricClass(columns.at(-1)[0])} fantasy-points fantasy-cell-tipsport-rank ${columns.at(-1)[0] === 'prizeMoney' ? 'fantasy-money-cell' : ''} ${sort.key === columns.at(-1)[0] ? 'is-active-sort' : ''}`.trim()}><small className="fantasy-points-label">{metricLabel(columns.at(-1)[0], columns.at(-1)[1])}</small>{columns.at(-1)[0] === 'prizeMoney' ? (payoutMode === 'longTerm' ? <span>{getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts) > 0 ? <span className="bank-icon" aria-hidden="true">💰</span> : null} {formatMetricValue(getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts), 'prizeMoney')}</span> : <><span>{formatMetricValue(getDisplayedPrizeMoney(player, periodId, activePrizeMoneyByPeriod), 'prizeMoney')}</span>{getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts) > 0 ? <small>+ <span className="bank-icon" aria-hidden="true">💰</span> {formatMetricValue(getLongTermBankForRank(totalRankByNick.get(player.nick), fantasyBankPayouts), 'prizeMoney')}</small> : null}</>) : renderDisplayMetric(player, columns.at(-1)[0], selectedRound)}</span>
               </article>
             )
           })}

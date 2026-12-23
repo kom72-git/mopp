@@ -91,7 +91,23 @@ test('reports no share when no round has both a value and a nonzero total', () =
 test('retains negative and over-100 percent shares', () => {
   assert.equal(getHockeyStats([round({ player: { bestPoints: -5 } }, [10])], 'player', 0).hockeyBestShare, -50)
   assert.equal(getHockeyStats([round({ player: { bestPoints: 15 } }, [10])], 'player', 0).hockeyBestShare, 150)
-  assert.equal(getHockeyStats([round({ player: { bestPoints: -5 } }, [10]), round({ player: { bestPoints: -2 } }, [10])], 'player', 0).hockeyBestShareMax, -20)
+  assert.equal(getHockeyStats([round({ player: { bestPoints: -5 } }, [10]), round({ player: { bestPoints: -2 } }, [10])], 'player', 0).hockeyBestShareMax, null)
+})
+
+test('excludes extreme shares and nonpositive totals only from the summary maximum', () => {
+  const rounds = [
+    round({ player: { bestPoints: 18 } }, [4]),
+    round({ player: { bestPoints: 12 } }, [-4]),
+    round({ player: { bestPoints: -2 } }, [-4]),
+    round({ player: { bestPoints: -1 } }, [10]),
+    round({ player: { bestPoints: 8 } }, [10]),
+  ]
+  assert.equal(getHockeyStats(rounds, 'player', 0).hockeyBestShareMax, 80)
+  assert.equal(getHockeyStats([rounds[0]], 'player', 0).hockeyBestShare, 450)
+  assert.equal(getHockeyStats([rounds[1]], 'player', 0).hockeyBestShare, -300)
+  assert.equal(getHockeyStats(rounds.slice(0, 4), 'player', 0).hockeyBestShareMax, null)
+  assert.equal(getHockeyStats([round({ player: { bestPoints: 0 } }, [10])], 'player', 0).hockeyBestShareMax, 0)
+  assert.equal(getHockeyStats([round({ player: { bestPoints: 10 } }, [10])], 'player', 0).hockeyBestShareMax, 100)
 })
 
 test('averages only filled values and preserves zero, negatives and decimals', () => {

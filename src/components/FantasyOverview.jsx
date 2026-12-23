@@ -408,7 +408,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
     hockeyBestMax: selectedRound ? 'Nejlepší body hokejisty v kole' : 'Nejvyšší bodový výkon hokejisty',
     hockeyBestAverage: 'Průměr bodů nejlepších hokejistů',
     hockeyBestShare: selectedRound ? 'Podíl bodů nejlepšího hokejisty na celkovém výsledku v kole' : 'Průměr přínosů nejlepšího hokejisty v jednotlivých kolech',
-    hockeyBestShareMax: 'Nejvyšší přínos nejlepšího hokejisty v jednotlivém kole',
+    hockeyBestShareMax: 'Nejvyšší přínos nejlepšího hokejisty při kladných bodech sestavy a přínosu 0–100 %',
     hockeyWorstMin: selectedRound ? 'Nejhorší body hokejisty v kole' : 'Nejnižší bodový výkon hokejisty',
     hockeyWorstAverage: 'Průměr bodů nejhorších hokejistů',
   }
@@ -554,6 +554,7 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
             )
           })}
         </div>
+        {statView === 'hockey' && isHockeySummary ? <p className="fantasy-hockey-share-help">MAX přínosu: pouze při kladných bodech sestavy a přínosu 0–100 %.</p> : null}
       </section>
 
       {isDbFantasy && fantasyData ? (

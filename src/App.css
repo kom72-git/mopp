@@ -585,6 +585,12 @@
   font-size: 0.74rem;
 }
 
+.fantasy-hockey-share-help {
+  margin: 0;
+  color: #718797;
+  font-size: 0.72rem;
+}
+
 .fantasy-table-head.is-hockey .fantasy-metric-hockeyBestShare .fantasy-label-name {
   display: inline;
   white-space: normal;

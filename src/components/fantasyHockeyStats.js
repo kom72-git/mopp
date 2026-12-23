@@ -25,6 +25,24 @@ function hasExtremeCaptain(entries, kind, extreme) {
   ))
 }
 
+function getCaptainExtreme(entries, kind, captain) {
+  const matching = entries.flatMap((entry) => {
+    const players = [
+      { name: entry[`${kind}Name`], position: entry[`${kind}Position`], captain: entry[`${kind}Captain`] === true },
+      ...(entry[`${kind}AdditionalPlayers`] || []),
+    ].filter((player) => (player.captain === true) === captain)
+    return players.length ? [{
+      ...entry,
+      [`${kind}Name`]: players[0].name,
+      [`${kind}Position`]: players[0].position,
+      [`${kind}AdditionalPlayers`]: players.slice(1),
+    }] : []
+  })
+  const points = matching.map((entry) => entry[`${kind}Points`])
+  const value = points.length ? (kind === 'best' ? Math.max(...points) : Math.min(...points)) : null
+  return { value, ...getExtremeHockeyPlayer(matching, kind, value) }
+}
+
 export function getHockeyStats(rounds, nick, playerIndex) {
   const entries = rounds.map((round) => round[5]?.[nick]).filter(Boolean)
   const best = entries.filter((entry) => Number.isFinite(entry.bestPoints))
@@ -33,6 +51,10 @@ export function getHockeyStats(rounds, nick, playerIndex) {
   const worstMin = worst.length ? Math.min(...worst.map((entry) => entry.worstPoints)) : null
   const bestPlayer = getExtremeHockeyPlayer(best, 'best', bestMax)
   const worstPlayer = getExtremeHockeyPlayer(worst, 'worst', worstMin)
+  const bestCaptain = getCaptainExtreme(best, 'best', true)
+  const bestNonCaptain = getCaptainExtreme(best, 'best', false)
+  const worstCaptain = getCaptainExtreme(worst, 'worst', true)
+  const worstNonCaptain = getCaptainExtreme(worst, 'worst', false)
   const shares = rounds.map((round) => {
     const points = round[5]?.[nick]?.bestPoints
     const total = round[1]?.[playerIndex]
@@ -46,6 +68,12 @@ export function getHockeyStats(rounds, nick, playerIndex) {
     hockeyBestCaptain: hasExtremeCaptain(best, 'best', bestMax),
     hockeyBestName: bestPlayer.name,
     hockeyBestTied: bestPlayer.tied,
+    hockeyBestCaptainMax: bestCaptain.value,
+    hockeyBestCaptainName: bestCaptain.name,
+    hockeyBestCaptainTied: bestCaptain.tied,
+    hockeyBestNonCaptainMax: bestNonCaptain.value,
+    hockeyBestNonCaptainName: bestNonCaptain.name,
+    hockeyBestNonCaptainTied: bestNonCaptain.tied,
     hockeyBestShare: shares.length ? shares.reduce((sum, share) => sum + share.value, 0) / shares.length : null,
     hockeyBestShareMax: eligibleShares.length ? Math.max(...eligibleShares.map((share) => share.value)) : null,
     hockeyWorstMin: worstMin,
@@ -53,5 +81,11 @@ export function getHockeyStats(rounds, nick, playerIndex) {
     hockeyWorstCaptain: hasExtremeCaptain(worst, 'worst', worstMin),
     hockeyWorstName: worstPlayer.name,
     hockeyWorstTied: worstPlayer.tied,
+    hockeyWorstCaptainMin: worstCaptain.value,
+    hockeyWorstCaptainName: worstCaptain.name,
+    hockeyWorstCaptainTied: worstCaptain.tied,
+    hockeyWorstNonCaptainMin: worstNonCaptain.value,
+    hockeyWorstNonCaptainName: worstNonCaptain.name,
+    hockeyWorstNonCaptainTied: worstNonCaptain.tied,
   }
 }

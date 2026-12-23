@@ -476,6 +476,11 @@
   display: grid;
 }
 
+.fantasy-table-row.is-hockey .fantasy-player-identity > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .fantasy-player-name strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -599,8 +604,12 @@
 .fantasy-table-head.is-hockey-ungrouped .fantasy-metric-hockeyBestShare .fantasy-label-stack,
 .fantasy-table-head.is-hockey-ungrouped .fantasy-metric-hockeyBestShareMax .fantasy-label-stack,
 .fantasy-table-head.is-hockey-ungrouped .fantasy-metric-hockeyBestMax .fantasy-label-stack,
+.fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestCaptainMax .fantasy-label-stack,
+.fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestNonCaptainMax .fantasy-label-stack,
 .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestAverage .fantasy-label-stack,
 .fantasy-table-head.is-hockey-ungrouped .fantasy-metric-hockeyWorstMin .fantasy-label-stack,
+.fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstCaptainMin .fantasy-label-stack,
+.fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstNonCaptainMin .fantasy-label-stack,
 .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstAverage .fantasy-label-stack {
   flex-direction: column;
   white-space: normal;
@@ -608,8 +617,12 @@
 
 .fantasy-table-head.is-hockey-ungrouped .fantasy-metric-hockeyBestShareMax .fantasy-label-name,
 .fantasy-table-head.is-hockey-ungrouped .fantasy-metric-hockeyBestMax .fantasy-label-name,
+.fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestCaptainMax .fantasy-label-name,
+.fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestNonCaptainMax .fantasy-label-name,
 .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestAverage .fantasy-label-name,
 .fantasy-table-head.is-hockey-ungrouped .fantasy-metric-hockeyWorstMin .fantasy-label-name,
+.fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstCaptainMin .fantasy-label-name,
+.fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstNonCaptainMin .fantasy-label-name,
 .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstAverage .fantasy-label-name {
   white-space: normal;
 }
@@ -887,6 +900,7 @@
 }
 
 .fantasy-cell {
+  min-width: 0;
   justify-self: stretch;
   color: #385a73;
   font-size: 0.84rem;
@@ -899,25 +913,33 @@
   position: relative;
   display: inline-flex;
   justify-content: flex-end;
-  width: 3ch;
+  min-width: 3ch;
+  gap: 0.15rem;
   white-space: nowrap;
 }
 
 .fantasy-hockey-result {
   display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
+  min-width: 0;
   max-width: 100%;
   vertical-align: top;
 }
 
 .fantasy-hockey-name {
+  min-width: 0;
   max-width: 100%;
-  overflow: hidden;
   color: #788f9d;
   font-size: 0.6rem;
   font-weight: 400;
   line-height: 1.2;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.fantasy-hockey-position {
+  display: inline-block;
   white-space: nowrap;
 }
 
@@ -927,15 +949,12 @@
 
 .fantasy-metric-hockeyBestShare .fantasy-hockey-value,
 .fantasy-metric-hockeyBestShareMax .fantasy-hockey-value {
-  width: 7ch;
+  min-width: 7ch;
 }
 
 .fantasy-captain-badge {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + 0.12rem);
-  transform: translateY(-50%);
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 0.82rem;
@@ -1023,9 +1042,39 @@
     order: 3;
   }
 
+  .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestCaptainMax,
+  .fantasy-table-row.is-hockey-summary .fantasy-metric-hockeyBestCaptainMax {
+    order: 1;
+  }
+
+  .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestNonCaptainMax,
+  .fantasy-table-row.is-hockey-summary .fantasy-metric-hockeyBestNonCaptainMax {
+    order: 2;
+  }
+
+  .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestAverage,
+  .fantasy-table-row.is-hockey-summary .fantasy-metric-hockeyBestAverage {
+    order: 3;
+  }
+
   .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyBestShareMax,
   .fantasy-table-row.is-hockey-summary .fantasy-metric-hockeyBestShareMax {
-    order: 3;
+    order: 4;
+  }
+
+  .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstCaptainMin,
+  .fantasy-table-row.is-hockey-summary .fantasy-metric-hockeyWorstCaptainMin {
+    order: 5;
+  }
+
+  .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstNonCaptainMin,
+  .fantasy-table-row.is-hockey-summary .fantasy-metric-hockeyWorstNonCaptainMin {
+    order: 6;
+  }
+
+  .fantasy-table-head.is-hockey-summary .fantasy-metric-hockeyWorstAverage,
+  .fantasy-table-row.is-hockey-summary .fantasy-metric-hockeyWorstAverage {
+    order: 7;
   }
 
   .fantasy-table-head.is-hockey > span:nth-child(-n+3) {
@@ -1073,6 +1122,12 @@
   .fantasy-one-table .fantasy-table-row {
     padding: 0.42rem 0.5rem;
     gap: 0.55rem;
+  }
+
+  .fantasy-one-table .fantasy-table-head.is-hockey-summary,
+  .fantasy-one-table .fantasy-table-row.is-hockey-summary {
+    grid-template-columns: 1.6rem 1.8rem minmax(7rem, 1.35fr) repeat(7, minmax(0, 0.8fr));
+    gap: 0.3rem;
   }
 
   .fantasy-table-head.is-standings .fantasy-metric-points,
@@ -1383,26 +1438,101 @@
   }
 }
 
+@media (min-width: 780px) and (max-width: 1100px) {
+  .fantasy-one-table.is-hockey-summary-view .fantasy-table-head {
+    display: none;
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-mobile-sort {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.3rem;
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-sort-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.3rem;
+    min-width: 0;
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-table-row.is-hockey-summary {
+    grid-template-columns: 2rem 2.3rem minmax(0, 1fr);
+    grid-template-areas:
+      'rank shift player'
+      '. . points'
+      '. . metrics';
+    gap: 0.18rem 0.45rem;
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-rank { grid-area: rank; }
+  .fantasy-one-table.is-hockey-summary-view .fantasy-rank-shift { grid-area: shift; }
+  .fantasy-one-table.is-hockey-summary-view .fantasy-player-name { grid-area: player; }
+  .fantasy-one-table.is-hockey-summary-view .fantasy-points { grid-area: points; text-align: left; }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-row-metrics {
+    grid-area: metrics;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.8rem;
+    min-width: 0;
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-cell {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.22rem;
+    max-width: 100%;
+    text-align: left;
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-cell .fantasy-cell-label {
+    display: inline;
+    color: #8496a4;
+    font-size: 0.64rem;
+    font-weight: 600;
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-cell .fantasy-cell-label::after {
+    content: ':';
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-points-label {
+    display: block;
+    color: #8496a4;
+    font-size: 0.64rem;
+    font-weight: 600;
+  }
+
+  .fantasy-one-table.is-hockey-summary-view .fantasy-hockey-result {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.25rem;
+  }
+}
+
 @media (max-width: 779px) {
   .fantasy-table-row.is-hockey .fantasy-row-metrics {
     flex-wrap: wrap;
     row-gap: 0.2rem;
   }
 
-  .fantasy-table-row.is-hockey .fantasy-cell,
+  .fantasy-table-row.is-hockey .fantasy-cell {
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 1;
+    white-space: normal;
+  }
+
   .fantasy-table-row.is-hockey .fantasy-cell-label {
-    flex-shrink: 0;
-    white-space: nowrap;
+    white-space: normal;
   }
 
   .fantasy-table-row.is-hockey .fantasy-hockey-result {
     display: inline-flex;
     align-items: baseline;
     gap: 0.25rem;
-  }
-
-  .fantasy-table-row.is-hockey .fantasy-hockey-result.has-captain {
-    gap: 1rem;
   }
 
   .fantasy-table-row.is-hockey .fantasy-points {
@@ -1466,6 +1596,13 @@
     gap: 0.18rem 0.45rem;
   }
 
+  .fantasy-one-table .fantasy-table-row.is-hockey {
+    grid-template-areas:
+      'rank shift player player'
+      '. . points points'
+      '. . metrics metrics';
+  }
+
   .fantasy-table-row .fantasy-rank { grid-area: rank; }
   .fantasy-table-row .fantasy-rank-shift { grid-area: shift; }
   .fantasy-table-row .fantasy-player-name { grid-area: player; }
@@ -1522,15 +1659,6 @@
     content: ':';
   }
 
-}
-
-@media (max-width: 414px) {
-  .fantasy-table-row.is-hockey {
-    grid-template-areas:
-      'rank shift player player'
-      '. . points points'
-      '. . metrics metrics';
-  }
 }
 
 @media (min-width: 544px) and (max-width: 779px) {

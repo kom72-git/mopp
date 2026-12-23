@@ -19,6 +19,12 @@ test('missing values do not count as zero and older rounds are supported', () =>
     hockeyBestCaptain: false,
     hockeyBestName: null,
     hockeyBestTied: false,
+    hockeyBestCaptainMax: null,
+    hockeyBestCaptainName: null,
+    hockeyBestCaptainTied: false,
+    hockeyBestNonCaptainMax: null,
+    hockeyBestNonCaptainName: null,
+    hockeyBestNonCaptainTied: false,
     hockeyBestShare: null,
     hockeyBestShareMax: null,
     hockeyWorstMin: null,
@@ -26,6 +32,12 @@ test('missing values do not count as zero and older rounds are supported', () =>
     hockeyWorstCaptain: false,
     hockeyWorstName: null,
     hockeyWorstTied: false,
+    hockeyWorstCaptainMin: null,
+    hockeyWorstCaptainName: null,
+    hockeyWorstCaptainTied: false,
+    hockeyWorstNonCaptainMin: null,
+    hockeyWorstNonCaptainName: null,
+    hockeyWorstNonCaptainTied: false,
   })
 })
 
@@ -62,6 +74,49 @@ test('displays the count of tied hockey players and recognises their captain wit
   assert.equal(stats.hockeyBestShare, 50)
   assert.equal(stats.hockeyBestTied, false)
   assert.equal(getHockeyStats([tied, tied], 'player', 0).hockeyBestTied, true)
+})
+
+test('finds the highest recorded best player without a captain, including tied players', () => {
+  const rounds = [
+    round({ player: { bestPoints: 30, bestName: 'Kapitán', bestCaptain: true } }),
+    round({ player: { bestPoints: 20, bestName: 'J. Flek', bestPosition: 'Ú', bestCaptain: false } }),
+    round({ player: { bestPoints: 24, bestName: 'Kapitán', bestCaptain: true, bestAdditionalPlayers: [
+      { name: 'J. Kovář', position: 'O', captain: false },
+      { name: 'P. Novák', position: 'B', captain: false },
+    ] } }),
+  ]
+  const stats = getHockeyStats(rounds, 'player')
+  assert.equal(stats.hockeyBestMax, 30)
+  assert.equal(stats.hockeyBestCaptainMax, 30)
+  assert.equal(stats.hockeyBestCaptainName, 'Kapitán')
+  assert.equal(stats.hockeyBestNonCaptainMax, 24)
+  assert.equal(stats.hockeyBestNonCaptainName, '2 hráči')
+  assert.equal(stats.hockeyBestNonCaptainTied, false)
+  assert.equal(getHockeyStats([rounds[0]], 'player').hockeyBestNonCaptainMax, null)
+  const tied = getHockeyStats([...rounds, round({ player: { bestPoints: 24, bestName: 'Další', bestPosition: 'Ú' } })], 'player')
+  assert.equal(tied.hockeyBestNonCaptainTied, true)
+  assert.equal(tied.hockeyBestNonCaptainName, '2 hráči')
+})
+
+test('separates captain and non-captain worst results, including ties in one round', () => {
+  const rounds = [
+    round({ player: { worstPoints: -10, worstName: 'Kapitán', worstPosition: 'O', worstCaptain: true, worstAdditionalPlayers: [
+      { name: 'J. Flek', position: 'Ú', captain: false },
+    ] } }),
+    round({ player: { worstPoints: -15, worstName: 'P. Novák', worstPosition: 'B', worstCaptain: false } }),
+    round({ player: { worstPoints: -10, worstName: 'Jiný', worstCaptain: true } }),
+  ]
+  const stats = getHockeyStats(rounds, 'player')
+  assert.equal(stats.hockeyWorstCaptainMin, -10)
+  assert.equal(stats.hockeyWorstCaptainName, 'Kapitán (O)')
+  assert.equal(stats.hockeyWorstCaptainTied, true)
+  assert.equal(stats.hockeyWorstNonCaptainMin, -15)
+  assert.equal(stats.hockeyWorstNonCaptainName, 'P. Novák (B)')
+  assert.equal(stats.hockeyWorstNonCaptainTied, false)
+  const shared = getHockeyStats([rounds[0]], 'player')
+  assert.equal(shared.hockeyWorstNonCaptainMin, -10)
+  assert.equal(shared.hockeyWorstNonCaptainName, 'J. Flek (Ú)')
+  assert.equal(getHockeyStats([rounds[1]], 'player').hockeyWorstCaptainMin, null)
 })
 
 test('calculates the share using the correct player and averages individual rounds', () => {

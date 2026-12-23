@@ -4228,6 +4228,10 @@
   white-space: nowrap;
 }
 
+.tips-bank-winner-names {
+  display: block;
+}
+
 .tips-bank-winner-entry {
   display: inline-block;
   color: #6d8191;

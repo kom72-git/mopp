@@ -4037,6 +4037,7 @@ function App() {
                       ? (extractCalendarDate(item.match.startsAt) || item.match.startsAt)
                       : new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric' }).format(parsedDate)
                     const score = parseScore(item.match.score)
+                    const sharedPayout = item.winnerCount > 1 && item.winners.every((winner) => winner.payout === item.winners[0].payout)
                     return (
                       <article className={`tips-bank-event${item.match.id === selectedMatch?.id ? ' is-current' : ''}`} role="listitem" key={item.match.id}>
                         <span className="tips-bank-event-meta" title={`${item.match.home} – ${item.match.away}`}>
@@ -4051,14 +4052,17 @@ function App() {
                         {item.winnerCount > 0 ? (
                           <span className="tips-bank-event-payout">
                             <span className="tips-bank-winner-label">{item.winnerCount > 1 ? `${item.winnerCount}× výherce:` : 'výherce:'}</span>{' '}
-                            {item.winners.map((winner, winnerIndex) => (
-                              <Fragment key={`${item.match.id}-${winnerIndex}`}>
-                                {winnerIndex > 0 ? <span className="tips-bank-winner-separator" aria-hidden="true">{' · '}</span> : null}
-                                <span className="tips-bank-winner-entry">
-                                  <span>{item.winnerCount === 1 ? winner.name : `${winner.name} (${winner.payout.toLocaleString('cs-CZ')} Kč)`}</span>
-                                </span>
-                              </Fragment>
-                            ))}
+                            {sharedPayout ? <span className="tips-bank-winner-entry">{item.winners[0].payout.toLocaleString('cs-CZ')} Kč</span> : null}
+                            <span className={item.winnerCount > 1 ? 'tips-bank-winner-names' : undefined}>
+                              {item.winners.map((winner, winnerIndex) => (
+                                <Fragment key={`${item.match.id}-${winnerIndex}`}>
+                                  {winnerIndex > 0 ? <span className="tips-bank-winner-separator" aria-hidden="true">{' · '}</span> : null}
+                                  <span className="tips-bank-winner-entry">
+                                    {item.winnerCount > 1 && !sharedPayout ? `${winner.name} (${winner.payout.toLocaleString('cs-CZ')} Kč)` : winner.name}
+                                  </span>
+                                </Fragment>
+                              ))}
+                            </span>
                           </span>
                         ) : <span className="tips-bank-event-result">{item.isPending ? 'Čeká na výsledek' : 'Převedeno'}</span>}
                       </article>

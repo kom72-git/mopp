@@ -6,16 +6,34 @@ export function formatHockeyShare(value) {
   return `${value.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} %`
 }
 
+function getHockeyPlayers(entry, kind) {
+  return [
+    { name: entry[`${kind}Name`], position: entry[`${kind}Position`] },
+    ...(entry[`${kind}AdditionalPlayers`] || []),
+  ].filter((player) => player && typeof player.name === 'string' && player.name.trim())
+}
+
+function formatHockeyPlayerName(player) {
+  const name = player.name.trim()
+  return `${name}${['Ú', 'O', 'B'].includes(player.position) ? ` (${player.position})` : ''}`
+}
+
 function getExtremeHockeyPlayer(entries, kind, extreme) {
   const matches = entries.filter((entry) => entry[`${kind}Points`] === extreme)
-  const named = matches.find((entry) => typeof entry[`${kind}Name`] === 'string' && entry[`${kind}Name`].trim())
-  if (!named) return { name: null, tied: matches.length > 1 }
+  const namedIndex = matches.findIndex((entry) => getHockeyPlayers(entry, kind).length > 0)
+  const named = matches[namedIndex]
+  if (!named) return { name: null, names: [] }
   const additional = named[`${kind}AdditionalPlayers`] || []
-  const count = additional.length + 1
-  const position = named[`${kind}Position`]
+  const namesByPlayer = new Map()
+  for (const player of matches.flatMap((entry) => getHockeyPlayers(entry, kind))) {
+    const key = player.name.trim().toLocaleLowerCase('cs-CZ')
+    if (!namesByPlayer.has(key)) namesByPlayer.set(key, formatHockeyPlayerName(player))
+  }
+  const names = [...namesByPlayer.values()]
+  const count = Math.max(names.length, getHockeyPlayers(named, kind).length, additional.length + 1)
   return {
-    name: count > 1 ? `${count} ${count < 5 ? 'hráči' : 'hráčů'}` : `${named[`${kind}Name`].trim()}${['Ú', 'O', 'B'].includes(position) ? ` (${position})` : ''}`,
-    tied: matches.length > 1,
+    name: count > 1 ? `${count} ${count < 5 ? 'hráči' : 'hráčů'}` : names[0] ?? null,
+    names,
   }
 }
 
@@ -67,25 +85,25 @@ export function getHockeyStats(rounds, nick, playerIndex) {
     hockeyBestAverage: best.length ? best.reduce((sum, entry) => sum + entry.bestPoints, 0) / best.length : null,
     hockeyBestCaptain: hasExtremeCaptain(best, 'best', bestMax),
     hockeyBestName: bestPlayer.name,
-    hockeyBestTied: bestPlayer.tied,
+    hockeyBestNameList: bestPlayer.names,
     hockeyBestCaptainMax: bestCaptain.value,
     hockeyBestCaptainName: bestCaptain.name,
-    hockeyBestCaptainTied: bestCaptain.tied,
+    hockeyBestCaptainNameList: bestCaptain.names,
     hockeyBestNonCaptainMax: bestNonCaptain.value,
     hockeyBestNonCaptainName: bestNonCaptain.name,
-    hockeyBestNonCaptainTied: bestNonCaptain.tied,
+    hockeyBestNonCaptainNameList: bestNonCaptain.names,
     hockeyBestShare: shares.length ? shares.reduce((sum, share) => sum + share.value, 0) / shares.length : null,
     hockeyBestShareMax: eligibleShares.length ? Math.max(...eligibleShares.map((share) => share.value)) : null,
     hockeyWorstMin: worstMin,
     hockeyWorstAverage: worst.length ? worst.reduce((sum, entry) => sum + entry.worstPoints, 0) / worst.length : null,
     hockeyWorstCaptain: hasExtremeCaptain(worst, 'worst', worstMin),
     hockeyWorstName: worstPlayer.name,
-    hockeyWorstTied: worstPlayer.tied,
+    hockeyWorstNameList: worstPlayer.names,
     hockeyWorstCaptainMin: worstCaptain.value,
     hockeyWorstCaptainName: worstCaptain.name,
-    hockeyWorstCaptainTied: worstCaptain.tied,
+    hockeyWorstCaptainNameList: worstCaptain.names,
     hockeyWorstNonCaptainMin: worstNonCaptain.value,
     hockeyWorstNonCaptainName: worstNonCaptain.name,
-    hockeyWorstNonCaptainTied: worstNonCaptain.tied,
+    hockeyWorstNonCaptainNameList: worstNonCaptain.names,
   }
 }

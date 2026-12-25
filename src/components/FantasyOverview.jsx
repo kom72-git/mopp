@@ -127,11 +127,12 @@ function renderDisplayMetric(player, key, selectedRound) {
   const nameField = nameFields[key]
   if (!Number.isFinite(value) || !nameField) return points
   const name = player[`${nameField}Name`]
-  const tied = player[`${nameField}Tied`]
   if (!name) return points
+  const nameList = player[`${nameField}NameList`]
+  const tooltipName = Array.isArray(nameList) && nameList.length > 1 ? nameList.join(', ') : name
   const position = name.match(/ \(([ÚOB])\)$/)
   const playerName = position ? name.slice(0, -position[0].length) : name
-  return <span className={`fantasy-hockey-result${isCaptain ? ' has-captain' : ''}`}>{points}<span className={`fantasy-hockey-name${tied ? ' is-tied' : ''}`} title={tied ? `${name} – stejný bodový výkon ve více kolech` : name}>{playerName}{position ? <> <span className="fantasy-hockey-position">({position[1]})</span></> : null}</span></span>
+  return <span className={`fantasy-hockey-result${isCaptain ? ' has-captain' : ''}`} title={tooltipName}>{points}<span className="fantasy-hockey-name">{playerName}{position ? <> <span className="fantasy-hockey-position">({position[1]})</span></> : null}</span></span>
 }
 
 function getTotalPrizeMoney(player) {

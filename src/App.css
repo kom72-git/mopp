@@ -968,10 +968,6 @@
   white-space: nowrap;
 }
 
-.fantasy-hockey-name.is-tied {
-  color: #b43131;
-}
-
 .fantasy-metric-hockeyBestShare .fantasy-hockey-value,
 .fantasy-metric-hockeyBestShareMax .fantasy-hockey-value {
   min-width: 7ch;

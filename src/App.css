@@ -596,6 +596,31 @@
   font-size: 0.72rem;
 }
 
+.fantasy-hockey-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fantasy-hockey-completion {
+  margin: 0;
+  color: #718797;
+  font-size: 0.72rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .fantasy-hockey-table-footer {
+    flex-wrap: wrap;
+  }
+
+  .fantasy-hockey-completion {
+    margin-left: auto;
+  }
+}
+
 .fantasy-table-head.is-hockey .fantasy-metric-hockeyBestShare .fantasy-label-name {
   display: inline;
   white-space: normal;
@@ -1461,8 +1486,8 @@
     grid-template-columns: 2rem 2.3rem minmax(0, 1fr);
     grid-template-areas:
       'rank shift player'
-      '. . points'
-      '. . metrics';
+      '. . metrics'
+      '. . points';
     gap: 0.18rem 0.45rem;
   }
 
@@ -1492,10 +1517,12 @@
     color: #8496a4;
     font-size: 0.64rem;
     font-weight: 600;
+    white-space: nowrap;
   }
 
   .fantasy-one-table.is-hockey-summary-view .fantasy-cell .fantasy-cell-label::after {
-    content: ':';
+    content: '\00a0:';
+    white-space: nowrap;
   }
 
   .fantasy-one-table.is-hockey-summary-view .fantasy-points-label {
@@ -1527,6 +1554,10 @@
 
   .fantasy-table-row.is-hockey .fantasy-cell-label {
     white-space: normal;
+  }
+
+  .fantasy-table-row.is-hockey.is-hockey-summary .fantasy-cell-label {
+    white-space: nowrap;
   }
 
   .fantasy-table-row.is-hockey .fantasy-hockey-result {
@@ -1599,8 +1630,8 @@
   .fantasy-one-table .fantasy-table-row.is-hockey {
     grid-template-areas:
       'rank shift player player'
-      '. . points points'
-      '. . metrics metrics';
+      '. . metrics metrics'
+      '. . points points';
   }
 
   .fantasy-table-row .fantasy-rank { grid-area: rank; }
@@ -1656,7 +1687,8 @@
   }
 
   .fantasy-table-row .fantasy-cell .fantasy-cell-label::after {
-    content: ':';
+    content: '\00a0:';
+    white-space: nowrap;
   }
 
 }

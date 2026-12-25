@@ -218,6 +218,27 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
   const visibleRounds = selectedRoundIndex === null ? periodRounds : periodRounds.slice(0, selectedRoundIndex + 1)
   const selectedRound = selectedRoundIndex === null ? null : periodRounds[selectedRoundIndex]
   const rankingRounds = selectedRound ? [selectedRound] : visibleRounds
+  const hockeyEntryProgress = useMemo(() => {
+    const total = visibleRounds.length * activeFantasyPlayers.length
+    if (!total) return null
+    let completed = 0
+    for (const round of visibleRounds) {
+      for (const player of activeFantasyPlayers) {
+        const entry = round[5]?.[player.nick]
+        const hasCompleteSide = (kind) => {
+          const name = entry?.[`${kind}Name`]
+          const points = entry?.[`${kind}Points`]
+          const additional = entry?.[`${kind}AdditionalPlayers`] || []
+          return typeof name === 'string'
+            && Boolean(name.trim())
+            && Number.isFinite(points)
+            && additional.every((item) => typeof item.name === 'string' && Boolean(item.name.trim()))
+        }
+        if (hasCompleteSide('best') && hasCompleteSide('worst')) completed += 1
+      }
+    }
+    return { completed, total, percentage: Math.round(completed / total * 100) }
+  }, [activeFantasyPlayers, visibleRounds])
   const lastRound = selectedRound ?? (periodId === 'all' ? visibleRounds.at(-1) : visibleRounds.at(-2))
   const standings = rankPlayers(activeFantasyPlayers, rankingRounds, selectedRound ?? lastRound)
   const totalStandings = rankPlayers(activeFantasyPlayers, activeFantasyRounds)
@@ -346,8 +367,8 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
     standings: [['prizeMoney', 'Peníze'], ['average', 'Průměr'], ['averageLastFive', 'Průměr z posledních 5 kol'], ['points', 'Body']],
     performance: [['worstScore', 'Body'], ['awards.best', 'Borec kola'], ['awards.worst', 'Kopyto kola'], ['awards.bestMinScore', 'Borec kola'], ['awards.worstMaxScore', 'Kopyto kola'], ['bestScore', 'Body']],
     hockey: selectedRound
-      ? [['hockeyWorstMin', 'Body'], ['hockeyBestShare', 'Nejlepší hráč'], ['hockeyBestMax', 'Body']]
-      : [['hockeyWorstAverage', 'Body'], ['hockeyWorstNonCaptainMin', 'Body'], ['hockeyWorstCaptainMin', 'Body'], ['hockeyBestShareMax', 'Přínos'], ['hockeyBestAverage', 'Body'], ['hockeyBestNonCaptainMax', 'Body'], ['hockeyBestCaptainMax', 'Body']],
+      ? [['hockeyBestMax', 'Body'], ['hockeyBestShare', 'Nejlepší hráč'], ['hockeyWorstMin', 'Body']]
+      : [['hockeyBestCaptainMax', 'Body'], ['hockeyBestNonCaptainMax', 'Body'], ['hockeyBestAverage', 'Body'], ['hockeyBestShareMax', 'Přínos'], ['hockeyWorstCaptainMin', 'Body'], ['hockeyWorstNonCaptainMin', 'Body'], ['hockeyWorstAverage', 'Body']],
     prizes: selectedRound
       ? [['fantasyNets', 'Nety'], ['bestDailyRank', 'Tipsport pořadí']]
       : [['bestPeriodRank', periodId === 'all' ? `Nejlepší ${fantasyPeriodRankLabel.toLowerCase()}` : `Umístění ${period?.label?.toLocaleLowerCase('cs-CZ') ?? ''}`], ...(hasFinalFantasyRanks ? [['finalFantasyRank', 'Konečné umístění']] : []), ['fantasyNets', 'Nety'], ...(periodId === 'all' ? [['worstDailyRank', 'Nejhorší denní']] : []), ['bestDailyRank', 'Nejlepší denní']],
@@ -573,7 +594,16 @@ function FantasyOverview({ selectedTournamentId = '', selectedTournament = null,
             )
           })}
         </div>
-        {statView === 'hockey' && isHockeySummary ? <p className="fantasy-hockey-share-help">MAX přínosu: pouze při kladných bodech sestavy a přínosu 0–100 %.</p> : null}
+        {(statView === 'hockey' && isHockeySummary) || (!selectedRound && hockeyEntryProgress) ? (
+          <div className="fantasy-hockey-table-footer">
+            {statView === 'hockey' && isHockeySummary ? <p className="fantasy-hockey-share-help">Přínos nejlepšího (MAX): pouze při kladných bodech sestavy a přínosu 0–100 %.</p> : null}
+            {!selectedRound && hockeyEntryProgress ? (
+              <p className="fantasy-hockey-completion" title="Úplný zápis znamená, že má hráč v daném kole vyplněná jména i body nejlepšího a nejhoršího hokejisty.">
+                {hockeyEntryProgress.percentage} % vyplněno ({hockeyEntryProgress.completed}/{hockeyEntryProgress.total})
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       {isDbFantasy && fantasyData ? (
